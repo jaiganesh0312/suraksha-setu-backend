@@ -35,7 +35,7 @@ async def invalid_input(request, exc):
 @app.middleware("http")
 async def private_responses(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/auth/", "/me/", "/mcp")):
+    if request.url.path.startswith(("/auth/", "/me/", "/mcp", "/chat")):
         response.headers["Cache-Control"] = "no-store"
     return response
 

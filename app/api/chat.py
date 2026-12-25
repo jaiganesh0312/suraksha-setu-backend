@@ -1,4 +1,4 @@
-"""Public policy answers and isolated, authenticated premium lookups."""
+"""Route public wording questions and authenticated account lookups."""
 
 import subprocess
 from functools import lru_cache
@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.agents import execution, routing
 from app.api import auth, payment_chat
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
@@ -58,7 +59,16 @@ def citation(c):
     )
 
 
+class Branch(BaseModel):
+    intent: routing.Intent
+    status: Literal[
+        "answered", "clarification", "refused", "abstained", "unavailable", "login"
+    ]
+    answer: str
+
+
 class ChatResponse(BaseModel):
+    branches: list[Branch] = Field(default_factory=list)
     path: str = "guard"
     status: Literal["answered", "clarification", "refused", "abstained"]
     answer: str
@@ -150,19 +160,131 @@ def chat(
     text = public.normalize(body.message)
     if not text:
         raise HTTPException(422, "Enter a policy question.")
-    if kind := payment_chat.intent(text):
-        if not credentials or not auth.AuthSettings().mock_auth_enabled:
-            return ChatResponse(
-                status="refused", answer="Sign in to check your premium payments."
-            )
-        auth.demo_only(request)
+    if request.query_params:
+        raise HTTPException(422, "Query parameters are not accepted.")
+    plan = routing.route(text)
+    if plan.ready == ("refuse",):
+        return guard(text) or ChatResponse(
+            status="refused", answer="I can’t handle that request."
+        )
+    if "my old policy" in text.casefold() and not plan.ready:
+        return guard(text)
+    owner = None
+    if plan.login and credentials and auth.AuthSettings().mock_auth_enabled:
         try:
             with auth.connect() as conn:
-                customer = auth.owner(conn, credentials)
-                result = payment_chat.answer(conn, customer, kind)
-            return ChatResponse(status="answered", path="payment", answer=result)
-        except (psycopg.Error, ValueError):
+                owner = auth.owner(conn, credentials)
+        except psycopg.Error:
             raise unavailable() from None
+        plan = routing.route(text, authenticated=True)
+    if not plan.ready:
+        return ChatResponse(
+            status="refused", answer="Sign in to check your policy, claims or payments."
+        )
+    mixed = len(plan.ready) + len(plan.login) > 1
+
+    def handle(intent, part):
+        try:
+            return branch(intent, part, owner, backend)
+        except (
+            psycopg.Error,
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            HTTPException,
+        ) as exc:
+            if isinstance(exc, HTTPException) and exc.status_code != 503:
+                raise
+            if not mixed:
+                raise unavailable() from None
+            return None
+
+    results = execution.dispatch(plan, text, handle)
+    return combine(plan, results) if mixed else results[0]
+
+
+def branch(intent, text, owner, backend):
+    if intent in execution.TOOLS:
+        answer = execution.account_answer(owner, intent)
+        path = "payment" if intent in ("history", "summary") else intent
+        return ChatResponse(status="answered", path=path, answer=answer)
+    if intent == "owned_coverage":
+        try:
+            question, scope = execution.owned_question(owner, text, catalog())
+        except ClarificationRequired as exc:
+            return ChatResponse(status="clarification", answer=str(exc))
+        return policy_answer(question, backend, expected=scope)
+    if intent == "ticket":
+        return ChatResponse(
+            status="clarification",
+            answer="Ticket creation through chat is not available yet. No ticket was opened.",
+        )
+    if intent == "advisor":
+        return ChatResponse(
+            status="clarification",
+            answer="Which plan would you like to check? I can explain the published terms.",
+        )
+    if intent == "clarify":
+        return ChatResponse(
+            status="clarification",
+            answer="Please specify the plan or account information you want to check.",
+        )
+    if intent == "unsupported":
+        return ChatResponse(
+            status="abstained",
+            answer="I couldn’t verify that from the health plans. Would you like to raise a support ticket?",
+        )
+    if intent != "policy":
+        return ChatResponse(status="refused", answer="I can’t handle that request.")
+    return policy_answer(text, backend)
+
+
+def combine(plan, results):
+    branches = []
+    citations = []
+    rows = []
+    for intent, result in zip(plan.ready, results, strict=True):
+        if result is None:
+            branches.append(
+                Branch(
+                    intent=intent,
+                    status="unavailable",
+                    answer="I couldn’t check this right now. Please try again later.",
+                )
+            )
+        else:
+            branches.append(
+                Branch(intent=intent, status=result.status, answer=result.answer)
+            )
+            citations.extend(c for c in result.citations if c not in citations)
+            rows.extend(result.rows)
+    for intent in plan.login:
+        branches.append(
+            Branch(
+                intent=intent,
+                status="login",
+                answer="Sign in to check this information.",
+            )
+        )
+    if all(r is None for r in results):
+        raise unavailable()
+    status = (
+        "answered" if any(b.status == "answered" for b in branches) else "abstained"
+    )
+    return ChatResponse(
+        path="mixed",
+        status=status,
+        branches=branches,
+        citations=citations,
+        rows=rows,
+        answer="\n\n".join(
+            f"{execution.LABELS[b.intent]}\n{b.answer}" for b in branches
+        ),
+    )
+
+
+def policy_answer(text, backend, *, expected=None):
     if decision := guard(text):
         return decision
     try:
@@ -173,6 +295,8 @@ def chat(
             scopes = tuple(plans.values())
         else:
             scopes = resolve_plans(masked, plans)
+        if expected and scopes != (expected,):
+            raise ClarificationRequired("Unverified plan")
         if terms:
             clauses = [
                 c

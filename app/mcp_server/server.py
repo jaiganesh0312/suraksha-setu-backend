@@ -81,6 +81,12 @@ async def list_tools():
     ]
 
 
+def invoke_tool(owner, name, arguments):
+    """Shared validated dispatch for trusted backend callers and MCP requests."""
+    args = TOOLS[name][0].model_validate(arguments)
+    return execute(owner, args)
+
+
 def execute(owner, args):
     with auth.connect() as conn:
         if isinstance(args, HistoryInput):
@@ -106,12 +112,12 @@ async def call_tool(name, arguments):
     if name not in TOOLS:
         return error("Unknown tool.")
     try:
-        args = TOOLS[name][0].model_validate(arguments)
+        owner = server.request_context.request.state.customer
+        return jsonable_encoder(
+            await run_in_threadpool(invoke_tool, owner, name, arguments)
+        )
     except ValidationError:
         return error("Invalid tool arguments.")
-    try:
-        owner = server.request_context.request.state.customer
-        return jsonable_encoder(await run_in_threadpool(execute, owner, args))
     except Exception:  # noqa: BLE001 - sanitize all SDK error responses
         # The SDK otherwise sends exception strings to the client.
         return error("Customer service unavailable.")

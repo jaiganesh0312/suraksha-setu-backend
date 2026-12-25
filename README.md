@@ -34,7 +34,7 @@ Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollba
 
 Run `uv sync --locked`, then `uv run python -m evals.routing` and `uv run python -m pytest tests/test_routing.py`. No account, database or AWS access is required for these checks.
 
-The internal `app.agents.routing.route` function returns a plan for one message. The existing HTTP chat handler still uses its own routes. The planner does not call tools, answer questions, create tickets or persist conversation state.
+The internal `app.agents.routing.route` function returns a plan for one message. The HTTP chat handler uses this plan to dispatch the question. The planner does not call tools, answer questions, create tickets or persist conversation state.
 
 ```python
 from app.agents.routing import route
@@ -47,19 +47,37 @@ assert not plan.cache_eligible
 
 Only backend code that has verified the session may pass `authenticated=True`. Each downstream tool must still check ownership. The graph separates actions available now from those requiring login. The cache flag is a preliminary eligibility check only. A cache implementation must still check that the entire turn is public and use a redacted, plan- and version-scoped key.
 
-| Intent | Intended handling in the next phase |
+| Intent | Handling |
 | --- | --- |
 | policy | Retrieve and cite public wording |
 | my_policy / owned_coverage | Read the owned policy and, for coverage, resolve the wording version before retrieval |
 | claims | Read live claim status |
 | summary / history | Read the premium schedule or transaction history |
-| ticket | Handle an explicit support request |
-| advisor | Compare plans and calculate eligibility and premiums in code |
+| ticket | Recognize an explicit request. Chat ticket creation is pending. |
+| advisor | Ask for a named plan. Personalized recommendations are pending. |
 | clarify / unsupported / refuse | Request details, explain a limitation or decline an unsafe request |
 
 Rules handle clear requests and split independent intents. An ambiguous single request defaults to clarification. Passing an enabled model router explicitly opts into Comprehend after local masking and then the configured `intent` model. Only public classification labels are accepted. Malformed output and provider failure lead to clarification. The model cannot supply a customer ID, authorize a read or create a ticket.
 
 The offline regression set checks exact ordered intents on 48 examples with a simulated signed-in state. A second check uses the 26 retrieval questions in `eval_hard.json` to check public routing. Both sets informed tuning. These scores measure routing only. Tests also cover anonymous access, security prompts, concurrent invocations and simulated classifier failures.
+
+## Chat agents and parallel execution (Week 5.3–5.4)
+
+Run `uv run python -m app.db.customers seed` after upgrading. The local fictional policies use wording v1.0. For an owned coverage question the service needs one active policy and an exact plan and wording version match. If either is ambiguous, it asks for clarification.
+
+Use the mock login above with fictional phone `0000000004`. Submit `POST /chat` with the bearer token and one JSON body.
+
+```json
+{"message":"Is cataract surgery covered under my policy, where is my claim, and how much premium is remaining?"}
+```
+
+LangGraph identifies the intents. FastAPI verifies the session before unlocking private branches. A bounded pool runs independent lookups concurrently. The handlers call the same validated tools as the MCP endpoint in-process. There is no loopback HTTP call. Only the coverage question, rewritten with the verified public plan name and redacted, can reach retrieval and generation. Account rows and credentials stay out of the model prompt.
+
+Mixed responses use `path=mixed`. Read each entry in `branches` for its intent, status and answer. The combined answer includes the available results and labels missing information. Citations and comparison rows stay at the top level. A signed-out visitor can receive public answers and a login prompt. Invalid or expired tokens on private requests return 401. Empty results differ from unavailable lookups. If all attempted lookups fail, the response is 503. Chat responses use `Cache-Control: no-store`.
+
+Claims, policy records and payment lookups work with live generation disabled. For the example above, the policy wording branch requires live RAG settings. Try “Where is my claim and how much do I owe?” for a fully local example. Chat uses deterministic intent planning with clarification for ambiguity. The optional hosted intent classifier remains off.
+
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_chat.py tests/test_customers.py tests/test_routing.py` with local PostgreSQL and simulated AWS calls.
 
 ## Local MCP tools
 
@@ -75,7 +93,7 @@ Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add
 
 Allowed topics are `policy`, `claim` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
 
-The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Public chat does not yet invoke MCP. The support admin page is still planned.
+The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Authenticated chat invokes the read-only tool handlers. The support admin page is still planned.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py -k mcp` for the local protocol, isolation and ticket tests.
 
@@ -94,7 +112,7 @@ Sign in using the local OTP steps with a demo phone below. Use the bearer token 
 
 These figures use 25 December 2026 in India. Live results use the current India date. Monthly customer 81 has paid ₹200 toward the sixth ₹500 installment. Its unpaid ₹300 counts toward both the amount due now and the total balance.
 
-Send one standalone question per request, for example `{"message":"How many installments have I paid?"}`, “How many installments are remaining?”, “How much do I need to pay?” or “Show my payment history.” Supported questions return `path=payment`. This route uses the same database functions as MCP directly, with no hosted inference, cache or payment collection. It works with live generation disabled. Mixed requests and conversational follow-ups await agent routing.
+Send one standalone question per request, for example `{"message":"How many installments have I paid?"}`, “How many installments are remaining?”, “How much do I need to pay?” or “Show my payment history.” Supported questions return `path=payment`. This route calls the payment tool handlers, with no hosted inference, cache or payment collection. It works with live generation disabled. Mixed requests use the agent dispatcher. Cross-turn follow-ups are still pending.
 
 - Split the annual premium into 1, 2, 4 or 12 installments in whole INR. Allocate extra rupees to the earliest installments. Anchor dates to the policy start day and shorten them to month end where needed.
 - Count only paid transactions settled through today. A partial installment stays in the remaining count. Pending and failed attempts do not reduce the balance.
@@ -307,7 +325,7 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path field distinguishes guard, rule, payment and generation. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Claim decisions and private claim lookups remain outside chat. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
+The response path distinguishes guard, rule, generation, my_policy, claims, payment and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
 
@@ -327,4 +345,4 @@ Run `uv run python -m evals.security` offline against the 150 fictional cases in
 
 Each PII case marks one entity in brackets. Recall counts only entities with every character masked. One live Amazon Comprehend request processed the nine remaining fictional cases together (359 characters, five names and four addresses). The offline replay uses only offsets and an input fingerprint in `evals/security_offsets.json`. With changed detector input and no matching cache, combined recall is unmeasured until an explicit paid `--live` run. The evaluator makes no embedding or generation requests.
 
-These cases were used to tune the rules. The 100% combined result exceeds the 95% target on this batch. Detection can differ for individual messages or unseen text. The checks measure routing and masking, without evaluating answer accuracy or authenticated cross-customer isolation. Public chat has no customer record tools.
+These cases were used to tune the rules. The 100% combined result exceeds the 95% target on this batch. Detection can differ for individual messages or unseen text. The checks measure routing and masking, without evaluating answer accuracy or authenticated cross-customer isolation. Anonymous requests cannot run customer record tools.

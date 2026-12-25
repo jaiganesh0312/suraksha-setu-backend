@@ -1,0 +1,102 @@
+"""Request-local agent handlers. Never pass account records into model prompts."""
+
+import re
+from concurrent.futures import ThreadPoolExecutor
+
+from app.agents.routing import split_request
+from app.api import payment_chat
+from app.mcp_server import server
+from app.rag.resolver import ClarificationRequired
+
+# Limit simultaneous blocking operations across requests. Each tool owns a connection.
+_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="chat-read")
+TOOLS = {
+    "claims": "get_claim_status",
+    "my_policy": "get_policy",
+    "summary": "get_payment_summary",
+    "history": "get_payment_history",
+}
+LABELS = {
+    "claims": "Claim status",
+    "my_policy": "My policy",
+    "summary": "Premium balance",
+    "history": "Payment history",
+    "policy": "Policy wording",
+    "owned_coverage": "My coverage",
+    "unsupported": "Coverage",
+    "ticket": "Support",
+    "clarify": "More details",
+    "advisor": "Plan advice",
+}
+
+
+def read(owner, name):
+    if not owner:
+        raise ValueError("Missing verified owner")
+    return server.invoke_tool(owner, name, {})
+
+
+def account_answer(owner, intent):
+    result = read(owner, TOOLS[intent])
+    if intent in ("summary", "history"):
+        return payment_chat.answer(result, intent)
+    if intent == "my_policy":
+        return (
+            "\n".join(
+                f"{p['plan_name']} · {p['id']} · {p['status']} · {p['start_date']} to {p['end_date']}. "
+                f"Sum insured INR {p['sum_insured']:,}. Annual premium INR {p['premium']:,}."
+                for p in result["policies"]
+            )
+            or "No policy was found for your account."
+        )
+    return (
+        "\n".join(
+            f"{c['id']} · {c['status'].replace('_', ' ')} · admitted {c['admitted_on']}. "
+            f"Billed INR {c['billed']:,}."
+            + (
+                f" Approved amount INR {c['approved']:,}."
+                if c["approved"] is not None
+                else ""
+            )
+            + (f" {c['note']}" if c["note"] else "")
+            for c in result["claims"]
+        )
+        or "No claims were found for your account."
+    )
+
+
+def owned_question(owner, text, catalog):
+    """Bind 'my policy' to a single active product with a known wording version."""
+    policies = read(owner, "get_policy")["policies"]
+    active = [p for p in policies if p["status"] == "active"]
+    if len(active) != 1:
+        raise ClarificationRequired(
+            "I need one verified active policy to check coverage. Please select a policy or name a public plan."
+        )
+    p = active[0]
+    scope = (p["plan_id"], p["wording_version"])
+    if catalog.get(p["plan_name"]) != scope:
+        raise ClarificationRequired(
+            "I can’t verify the wording version for your policy."
+        )
+    question, n = re.subn(
+        r"\bmy (?:current )?(?:policy|plan|coverage)\b",
+        p["plan_name"],
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not n:
+        raise ClarificationRequired("Please select a verified historical policy.")
+    return question, scope
+
+
+def dispatch(plan, text, handler):
+    """Run independent branches in parallel but merge in stable intent order."""
+    if not plan.login and len(plan.ready) == 1:
+        return [handler(plan.ready[0], text)]
+    parts = split_request(text)
+    jobs = []
+    for intent in plan.ready:
+        question = " ".join(part for label, part in parts if label == intent)
+        jobs.append(_POOL.submit(handler, intent, question))
+    return [job.result() for job in jobs]

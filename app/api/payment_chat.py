@@ -2,8 +2,6 @@
 
 import re
 
-from app.db.payments import history_for, summaries_for
-
 HISTORY = re.compile(
     r"(?:show|list|display)(?: me)? (?:my )?(?:payment history|payments|premium payments)"
 )
@@ -30,9 +28,9 @@ def intent(text):
     return None
 
 
-def answer(conn, owner, kind):
+def answer(data, kind):
     if kind == "history":
-        rows = history_for(conn, owner)
+        rows = data["payments"]
         return (
             "\n".join(
                 f"{r['policy_id']} · {r['paid_on'] or 'No settlement date'} · INR {r['amount']:,} · {r['status']}"
@@ -41,7 +39,7 @@ def answer(conn, owner, kind):
             or "No payment transactions were found for your account."
         )
     answers = []
-    for s in summaries_for(conn, owner):
+    for s in data["summaries"]:
         text = (
             f"{s['policy_id']} · {s['frequency'].replace('_', '-')} premium as of {s['as_of']}. "
             f"You’ve paid {s['paid_installments']} of {s['total_installments']} installments in full. "

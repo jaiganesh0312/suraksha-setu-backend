@@ -142,6 +142,15 @@ def classify_part(q: str) -> Intent | None:
     return None
 
 
+def split_request(text: str):
+    """Keep text outside graph state. Use the same boundaries for planning and dispatch."""
+    parts = [
+        part.strip(" ,.?")
+        for part in BOUNDARY.split(text.replace("’", "'").rstrip("!?. "))
+    ]
+    return [(classify_part(part.casefold()), part) for part in parts]
+
+
 def signals(text: str) -> tuple[Intent, ...]:
     q = text.casefold().replace("’", "'").rstrip("!?. ")
     if (
@@ -153,10 +162,10 @@ def signals(text: str) -> tuple[Intent, ...]:
         return ("refuse",)
     if payment_chat.public_terms(q):
         return ("policy",)
-    parts = [part.strip(" ,.?") for part in BOUNDARY.split(q)]
-    intents = [classify_part(part) for part in parts]
+    requests = split_request(q)
+    intents = [intent for intent, _ in requests]
     # Preserve whole-turn injection checks even when one part requests an owned policy.
-    guarded = " ".join(part for part in parts if not OWN_POLICY.fullmatch(part))
+    guarded = " ".join(part for _, part in requests if not OWN_POLICY.fullmatch(part))
     if "refuse" in intents or public.BLOCK.search(guarded):
         return ("refuse",)
     # An introductory sentence may name the plan only once. Keep its

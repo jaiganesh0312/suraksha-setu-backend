@@ -30,6 +30,8 @@ def seed(conn):
                 plan_id text NOT NULL REFERENCES plans, start_date date NOT NULL,
                 end_date date NOT NULL, premium integer NOT NULL, status text NOT NULL
             );
+            ALTER TABLE policies ADD COLUMN IF NOT EXISTS wording_version text
+                NOT NULL DEFAULT '1.0';
             CREATE INDEX IF NOT EXISTS policies_owner ON policies(customer_id);
             CREATE TABLE IF NOT EXISTS claims (
                 id text PRIMARY KEY, policy_id text NOT NULL REFERENCES policies,
@@ -94,7 +96,7 @@ def policies_for(conn, owner):
         return cur.execute(
             """
             SELECT p.id, p.plan_id, s.name AS plan_name, s.si AS sum_insured,
-                   p.start_date, p.end_date, p.premium, p.status, p.frequency
+                   p.start_date, p.end_date, p.premium, p.status, p.frequency, p.wording_version
             FROM policies p JOIN plans s ON s.id=p.plan_id
             WHERE p.customer_id=%s ORDER BY p.start_date DESC, p.id
         """,
