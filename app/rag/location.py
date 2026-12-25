@@ -26,9 +26,19 @@ FOREIGN = {
     "china",
     "london",
 }
-DOMESTIC = {"bengaluru", "bangalore", "mumbai", "delhi", "chennai", "india"}
+DOMESTIC = {
+    "mysuru",
+    "mysore",
+    "pune",
+    "bengaluru",
+    "bangalore",
+    "mumbai",
+    "delhi",
+    "chennai",
+    "india",
+}
 CARE = r"(?:surgery|treatment|treated|care|hospitalisation|hospitalization|admitted|operation|dialysis|chemotherapy)"
-PLACE = r"(?P<place>[a-z]+(?:[ -][a-z]+){0,3}?)"
+PLACE = r"(?P<place>[a-z]+(?:[ -][a-z]+){0,6}?)"
 PATTERNS = [
     re.compile(
         rf"\b{CARE}(?: (?:(?:was |is |will be )?(?:carried out|performed|received|done|provided|planned|scheduled)|is|was|will be))? (?:in|at) (?:the )?{PLACE}(?=[?.!,;:]|$| (?:under|covered|reimbursed|with|for|on|by|if|when|and|or|instead|not|but|while|eligible|be|qualify)\b)",
@@ -47,16 +57,70 @@ class Site:
     region: str
 
 
+# A preposition can introduce a care setting, a timeframe or a location.
+# Only geographic candidates should trigger country clarification.
+SETTINGS = {
+    "hospital",
+    "hospitals",
+    "clinic",
+    "clinics",
+    "icu",
+    "icus",
+    "ward",
+    "wards",
+    "room",
+    "rooms",
+    "theatre",
+    "theater",
+    "facility",
+    "facilities",
+    "centre",
+    "center",
+    "department",
+    "unit",
+    "network",
+    "opd",
+    "home",
+    "ambulance",
+}
+
+
+def geographic_candidate(phrase):
+    # Keep the city in "a private hospital in Pune", without interpreting
+    # a hospital or an ICU as an unknown country.
+    phrase = re.split(r"\s+in\s+", phrase, flags=re.IGNORECASE)[-1]
+    key = phrase.casefold()
+    if key in DOMESTIC or key in FOREIGN:
+        return phrase
+    words = key.replace("-", " ").split()
+    if SETTINGS.intersection(words) or words[0] in {
+        "a",
+        "an",
+        "my",
+        "our",
+        "your",
+        "this",
+        "that",
+    }:
+        return None
+    # Unrecognized common nouns alone aren't sufficient evidence of a place.
+    return phrase if phrase[0].isupper() else None
+
+
 def treatment_site(question):
-    matches = [m for pattern in PATTERNS for m in pattern.finditer(question)]
+    matches = [
+        site
+        for pattern in PATTERNS
+        for m in pattern.finditer(question)
+        if (site := geographic_candidate(m["place"])) is not None
+    ]
     if not matches:
         return (
             Site("here", "unknown")
             if re.search(rf"\b{CARE} here\b", question, re.IGNORECASE)
             else None
         )
-    match = matches[0]
-    place = match["place"]
+    place = matches[0]
     if len(matches) > 1 or re.search(
         r"\b(?:not|instead|rather than|except|or)\b", question, re.IGNORECASE
     ):

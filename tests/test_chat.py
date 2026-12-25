@@ -155,6 +155,7 @@ def test_full_chat(monkeypatch):
 
     row, vector = next(cached_queries(cases()[:1]))
     monkeypatch.setenv("CHAT_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "false")
     monkeypatch.setenv("LLM_ENABLED", "true")
     monkeypatch.setenv("LLM_PROVIDER", "bedrock")
     monkeypatch.setenv("LLM_ROUTES", "{}")

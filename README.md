@@ -57,9 +57,24 @@ Only backend code that has verified the session may pass `authenticated=True`. E
 | advisor | Ask for a named plan. Personalized recommendations are pending. |
 | clarify / unsupported / refuse | Request details, explain a limitation or decline an unsafe request |
 
-Rules handle clear requests and split independent intents. An ambiguous single request defaults to clarification. Passing an enabled model router explicitly opts into Comprehend after local masking and then the configured `intent` model. Only public classification labels are accepted. Malformed output and provider failure lead to clarification. The model cannot supply a customer ID, authorize a read or create a ticket.
+With `CHAT_ENABLED=true` and `LLM_ENABLED=true`, free-form single read requests use the configured `intent` model by default. Set `CHAT_INTENT_MODEL_ENABLED=false` for local routing. Local masking precedes Comprehend, then the classifier receives redacted text. Identical input can reuse the detector result within the same request. Classification can incur a model call before a policy answer. Explicit ticket actions, recognized local payment commands, safety refusals and mixed-turn splitting stay deterministic.
+
+The classifier returns one validated label. It cannot supply tool arguments, choose a customer or create a ticket. A private label requires bearer verification before any lookup. The original plan is reused after authentication. Invalid output or provider failure produces clarification. The offline fallback recognizes first-person claim questions without a fixed sentence template.
 
 The offline regression set checks exact ordered intents on 48 examples with a simulated signed-in state. A second check uses the 26 retrieval questions in `eval_hard.json` to check public routing. Both sets informed tuning. These scores measure routing only. Tests also cover anonymous access, security prompts, concurrent invocations and simulated classifier failures.
+
+### Held-out read routing
+
+The 20 fictional questions in [eval_read_paraphrases.json](data/eval_read_paraphrases.json) were written after freezing the read rules and classifier prompt. The evaluator checks for duplicate wording in existing datasets. It passes only the question to the router, simulates verified access and compares the exact ordered intent list. The results below are from one run and measure routing, not tool execution or answer quality.
+
+| Configuration | Exact matches |
+| --- | --- |
+| Local routing, current offline fallback | 3/20 (15%) |
+| Model-assisted routing, APAC Nova Lite | 18/20 (90%) |
+
+The run used 19 Comprehend requests and 19 Nova Lite classifications. A two-sentence claim follow-up was split before classification, leading to clarification. A pricing question was labeled policy instead of advisor. The other 18 requests matched. Keep these results as a baseline and collect fresh questions before measuring future tuning.
+
+Run `uv run python -m evals.read_intents` for the offline path and `uv run python -m evals.read_intents --recorded` to score the saved predictions without AWS. Only `--live --max-calls 20` opts into a paid rerun with the pinned profile, no answer generation and no embedding calls. Results are cached per evaluation fingerprint. Changing code or data can invalidate that cache.
 
 ## Chat agents and parallel execution (Week 5.3–5.4)
 
@@ -75,7 +90,7 @@ LangGraph identifies the intents. FastAPI verifies the session before unlocking 
 
 Mixed responses use `path=mixed`. Read each entry in `branches` for its intent, status and answer. The combined answer includes the available results and labels missing information. Citations and comparison rows stay at the top level. A signed-out visitor can receive public answers and a login prompt. Invalid or expired tokens on private requests return 401. Empty results differ from unavailable lookups. If all attempted lookups fail, the response is 503. Chat responses use `Cache-Control: no-store`.
 
-Claims, policy records and payment lookups work with live generation disabled. For the example above, the policy wording branch requires live RAG settings. Try “Where is my claim and how much do I owe?” for a fully local example. Chat uses deterministic intent planning with clarification for ambiguity. The optional hosted intent classifier remains off.
+Claims, policy records and payment lookups work with live generation disabled. For the example above, the policy wording branch requires live RAG settings. Try “Where is my claim and how much do I owe?” for a fully local example. The model-assisted path requires both live flags. The offline path remains available without provider credentials.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_chat.py tests/test_customers.py tests/test_routing.py` with local PostgreSQL and simulated AWS calls.
 
@@ -312,7 +327,7 @@ The internal entry point is `app.llm.policy.answer_policy(conn, router, redacted
 
 Generation is off by default. Copy individual settings from .env.example to your local environment. Setting LLM_ENABLED=true permits billable requests. LLM_MODEL_ID selects a Bedrock Converse model compatible with system messages, temperature and text output. Changing it does not affect Titan vectors. Other providers require a generate adapter registered in Router. Test response formatting and account/region availability before switching.
 
-LLM_ROUTES can map policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
+LLM_ROUTES can map intent, policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
 
 The model returns status, ordered verbatim excerpts and citation IDs. The backend renders exact excerpts with plan, version, section and heading. Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. This validates source identity, not semantic completeness. Provider errors raise ModelError. No ticket is created automatically.
 
@@ -344,7 +359,7 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path distinguishes guard, rule, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
+The response path distinguishes guard, rule, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. Mysuru (Mysore) and Pune are recognized as domestic. Facility descriptions such as a private hospital or an ICU are ignored as geographic evidence. Unknown capitalized place names can trigger a country question. Unrecognized lowercase names may be missed.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
 

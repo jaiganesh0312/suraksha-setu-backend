@@ -116,3 +116,36 @@ def test_entry_ages(name, ages):
     answer = public_rule(q, scope, load_chunks())
     assert answer.rule == "entry_age" and ages in answer.text
     assert answer.evidence[0].section == "2"
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "Surgery in a private hospital",
+        "treatment in an ICU",
+        "treatment in the intensive care unit",
+        "surgery in a network hospital",
+        "treatment in stages",
+    ],
+)
+def test_clinical_setting_is_not_a_country(phrase):
+    from app.rag.location import treatment_site
+
+    assert treatment_site(phrase) is None
+    assert public_rule(phrase, ("BASIC", "1.0"), load_chunks()) is None
+
+
+@pytest.mark.parametrize(
+    "phrase,region",
+    [
+        ("Surgery in Mysuru", "domestic"),
+        ("treatment in Pune", "domestic"),
+        ("treatment in a private hospital in Pune", "domestic"),
+        ("treatment in an ICU in Singapore", "foreign"),
+        ("Surgery in Ulaanbaatar", "unknown"),
+    ],
+)
+def test_city_or_setting_with_city(phrase, region):
+    from app.rag.location import treatment_site
+
+    assert treatment_site(phrase).region == region

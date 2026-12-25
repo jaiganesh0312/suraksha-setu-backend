@@ -16,7 +16,7 @@ from app.db.policies import connect
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
-from app.llm.router import ModelError
+from app.llm.router import ModelError, Router
 from app.rag import embed
 from app.rag.chunk import load_chunks
 from app.rag.hybrid import hybrid_search
@@ -34,6 +34,7 @@ class ChatSettings(BaseSettings):
         env_file=".env", env_prefix="CHAT_", extra="ignore"
     )
     enabled: bool = False
+    intent_model_enabled: bool = True
 
 
 class Question(BaseModel):
@@ -96,10 +97,14 @@ def catalog():
 class ChatService:
     def __init__(self):
         self.router = configured_router()
-        self.enabled = ChatSettings().enabled and self.router.settings.enabled
-
-    def redact(self, text):
-        return public.redact(text)
+        # ChatService is request-scoped. Reuse a detector result only for
+        # identical inputs within this request.
+        self.redact = lru_cache(maxsize=1)(public.redact)
+        settings = ChatSettings()
+        self.enabled = settings.enabled and self.router.settings.enabled
+        self.intent_model = (
+            self.router if self.enabled and settings.intent_model_enabled else None
+        )
 
     def embed_query(self, text):
         return embed.invoke(text)
@@ -174,7 +179,12 @@ def chat(
         raise HTTPException(422, "Enter a policy question.")
     if request.query_params:
         raise HTTPException(422, "Query parameters are not accepted.")
-    plan = routing.route(text)
+    classifier = getattr(backend, "intent_model", None)
+    plan = routing.route(
+        text,
+        model=classifier if isinstance(classifier, Router) else None,
+        redact=backend.redact,
+    )
     if plan.ready == ("refuse",):
         return guard(text) or ChatResponse(
             status="refused", answer="I can’t handle that request."
@@ -188,7 +198,7 @@ def chat(
                 owner = auth.owner(conn, credentials)
         except psycopg.Error:
             raise unavailable() from None
-        plan = routing.route(text, authenticated=True)
+        plan = plan.after_verification()
     if not plan.ready:
         if "ticket" in plan.login:
             return ChatResponse(

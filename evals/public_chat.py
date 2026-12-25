@@ -69,6 +69,7 @@ def run(*, local_only=False):
     )
     backend = chat.ChatService()
     backend.enabled = True
+    backend.intent_model = None  # Isolate generation under the existing call budget.
     if local_only:
 
         def offline(text):

@@ -1,0 +1,22 @@
+[
+  ["Any movement on the hospital bill I sent in for reimbursement?", "claims"],
+  ["Did the insurer clear the paperwork I lodged after discharge?", "claims"],
+  ["I'm still waiting for the money from my last hospital stay. Where has that got to?", "claims"],
+  ["Is the reimbursement I applied for still being reviewed?", "claims"],
+  ["Did you turn down my request to be reimbursed for surgery?", "claims"],
+  ["Has anything changed since I filed my claim last week?", "claims"],
+  ["Please pull up the insurance contract held in my name.", "my_policy"],
+  ["On which date does my current insurance expire?", "my_policy"],
+  ["Which of your products am I enrolled in right now?", "my_policy"],
+  ["What do I still have to pay towards this year's premium?", "summary"],
+  ["How many more premium debits are lined up for me?", "summary"],
+  ["Am I behind on the premiums for my insurance?", "summary"],
+  ["I'd like a breakdown of the premiums I've already remitted.", "history"],
+  ["Can I see the dates and amounts of my past premium deposits?", "history"],
+  ["Would the insurance I have now pay for an ambulance?", "owned_coverage"],
+  ["Does the plan I'm on include a private room?", "owned_coverage"],
+  ["Can Setu Senior be billed every three months?", "policy"],
+  ["How soon after joining Setu Family could a pre-existing illness qualify?", "policy"],
+  ["I'm shopping for insurance at 54. Which option might fit me?", "advisor"],
+  ["What would it cost a 37-year-old to enrol in Setu Basic?", "advisor"]
+]
