@@ -38,3 +38,15 @@ Use `load_chunks()` for the default 400 estimated tokens per embedding input, in
 Use `load_chunks(config=None)` for the original heading-only baseline or pass `SplitConfig(max_tokens=300, overlap=30)` from app.rag.split to experiment. Each part has a one-based part number and a zero-based character offset within the stripped section body. Index by plan, version, section and part.
 
 Filter primary retrieval by plan and version when known. Score the original top five before calling `expand_context(hits, corpus)`. This helper adds waiting periods, co-payment and exclusions for benefit questions, plus sum insured for room rent, from the matching plan and version only. The mapping assumes the supplied policy layout.
+
+## Policy embeddings
+
+Use the AWS CLI with the intended profile and region. The default command validates cached vectors and reports missing inputs without contacting AWS.
+
+```sh
+uv run python -m app.rag.embed
+```
+
+To authorize a paid run, append `--max-calls N` with the approved number of missing inputs. The command stops before invocation if the missing count exceeds N. Each distinct input is sent to Amazon Titan Text Embeddings V2 with 1024 dimensions and normalization enabled. Automatic CLI retries are disabled. Only policy embedding text is submitted.
+
+Keep the ignored .embedding-cache/vectors.sqlite3 file between runs. Each successful response is committed separately. Join vectors.id to key(chunk.embedding_text) in app.rag.embed, which includes the model ID and request settings. A fresh checkout lacks this cache. Check the missing count before any rerun, especially after a timeout where AWS may have processed a request without returning a response.
