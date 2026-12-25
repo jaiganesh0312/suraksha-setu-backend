@@ -88,9 +88,9 @@ advisor = choosing a new plan or requesting a price, quote, or cost to join, inc
 claims = progress, decision, settlement or reimbursement of an existing claim, including delayed money for past medical care.
 summary = balance, upcoming premium, amounts due, counts of paid or remaining installments.
 history = list of previous premium transactions or receipts.
-my_policy = view the customer's insurance contract, its dates, status or plan details.
+my_policy = look up the signed-in customer’s actual contract, dates or status. Never use for general product limits.
 owned_coverage = check benefits under an unnamed personal policy.
-policy = public product terms, benefits, claim filing procedure, or payment frequency options. Use advisor for a new premium estimate.
+policy = public product terms, named plan benefits and coverage limits (including hospital room charges), claim filing procedure, or payment frequency options. Use advisor for a new premium estimate.
 unsupported = outside health insurance.
 clarify = unclear, multiple requests, actions, requests about other people, or insufficient context.
 Do not include identifiers or arguments in your response."""

@@ -388,3 +388,7 @@ Run `uv run python -m evals.security` offline against the 150 fictional cases in
 Each PII case marks one entity in brackets. Recall counts only entities with every character masked. One live Amazon Comprehend request processed the nine remaining fictional cases together (359 characters, five names and four addresses). The offline replay uses only offsets and an input fingerprint in `evals/security_offsets.json`. With changed detector input and no matching cache, combined recall is unmeasured until an explicit paid `--live` run. The evaluator makes no embedding or generation requests.
 
 These cases were used to tune the rules. The 100% combined result exceeds the 95% target on this batch. Detection can differ for individual messages or unseen text. The checks measure routing and masking, without evaluating answer accuracy or authenticated cross-customer isolation. Anonymous requests cannot run customer record tools.
+
+### End-to-end agent evaluation
+
+Run `env -u SURAKSHA_DATABASE_URL uv run python -m evals.agents` with local PostgreSQL and cached evaluation vectors. The default run uses fictional accounts, rolls back writes and makes no AWS calls. See [agent evaluation](docs/agent-evaluation.md) for measured results, limitations and opt-in live call budgets.
