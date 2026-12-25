@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.db.customers import claims_for, policies_for
+from app.db.payments import history_for, summaries_for
 from app.db.policies import connect
 
 
@@ -139,3 +140,16 @@ def my_policy(conn: DB, customer: Owner):
 @router.get("/me/claims")
 def my_claims(conn: DB, customer: Owner):
     return {"claims": claims_for(conn, customer)}
+
+
+@router.get("/me/payments/summary")
+def payment_summary(conn: DB, customer: Owner):
+    try:
+        return {"summaries": summaries_for(conn, customer)}
+    except ValueError:
+        raise HTTPException(503, "Payment summary unavailable.") from None
+
+
+@router.get("/me/payments/history")
+def payment_history(conn: DB, customer: Owner):
+    return {"payments": history_for(conn, customer)}

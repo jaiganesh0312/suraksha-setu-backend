@@ -1,0 +1,27 @@
+[
+  {
+    "id": "POL0081", "customer_id": "CUST0081", "plan_id": "BASIC",
+    "start_date": "2026-07-05", "premium": 6000, "frequency": "monthly",
+    "receipts": [
+      ["PAY0081", 1, 500, "2026-07-05"],
+      ["PAY0082", 2, 500, "2026-08-05"],
+      ["PAY0083", 3, 500, "2026-09-05"],
+      ["PAY0084", 4, 500, "2026-10-05"],
+      ["PAY0085", 5, 500, "2026-11-05"],
+      ["PAY0086", 6, 200, "2026-12-05"]
+    ]
+  },
+  {
+    "id": "POL0082", "customer_id": "CUST0082", "plan_id": "SENIOR",
+    "start_date": "2026-05-31", "premium": 55000, "frequency": "quarterly",
+    "receipts": [
+      ["PAY0087", 1, 13750, "2026-05-31"],
+      ["PAY0088", 2, 13750, "2026-08-31"]
+    ]
+  },
+  {
+    "id": "POL0083", "customer_id": "CUST0083", "plan_id": "FAMILY",
+    "start_date": "2026-09-01", "premium": 15400, "frequency": "half_yearly",
+    "receipts": [["PAY0089", 1, 7700, "2026-09-01"]]
+  }
+]

@@ -20,7 +20,7 @@ Existing snapshot rows and policy vectors stay unchanged. The script uses the sa
 connection as policy ingestion. Export SURAKSHA_DATABASE_URL in the shell to override it.
 
 Set `MOCK_AUTH_ENABLED=true` in the backend .env and restart FastAPI on localhost.
-The four routes below are disabled by default. Try them at `/docs`.
+The login and account routes below are disabled by default. Try them at `/docs`.
 
 1. Send `POST /auth/otp` with `{"phone":"0000000004"}`. Only ten-digit fictional numbers beginning with 000 are accepted.
 2. Run `uv run python -m app.db.customers inbox` privately and enter that number. This simulates SMS delivery. Anyone with database access can read the mock codes. Never enable this mode on a shared deployment.
@@ -28,16 +28,18 @@ The four routes below are disabled by default. Try them at `/docs`.
 4. Use the returned access token in Swagger's Authorize dialog or send `Authorization: Bearer <token>`. Sessions last one hour. PostgreSQL stores a digest of each token.
 5. Call `GET /me/policy` and `GET /me/claims` without parameters. The example customer owns POL0004 and CLM0001. An account with no records gets empty lists. Database errors return 503. Responses use `Cache-Control: no-store`.
 
-Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Chat remains public and cannot read customer records. No AWS calls are needed for the customer endpoints.
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Standalone premium questions require login. Public policy questions remain anonymous. No AWS calls are needed for the customer endpoints.
 
 ## Local MCP tools
 
-Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add the ticket table to an existing local database. Enable local mock login as above. FastAPI hosts the stateless Streamable HTTP endpoint at `http://127.0.0.1:8000/mcp`. Use a trusted local MCP client and pass the same bearer token on every POST, including initialization and discovery. Keep tokens outside tool arguments, prompts and logs.
+Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add the ticket and payment tables to an existing local database. Enable local mock login as above. FastAPI hosts the stateless Streamable HTTP endpoint at `http://127.0.0.1:8000/mcp`. Use a trusted local MCP client and pass the same bearer token on every POST, including initialization and discovery. Keep tokens outside tool arguments, prompts and logs.
 
 | Tool | Input | Result |
 | --- | --- | --- |
 | `get_policy` | `{}` | Signed-in customer's policies |
 | `get_claim_status` | `{}` or `{"claim_id":"CLM0001"}` | Current claim rows joined through owned policies |
+| `get_payment_summary` | `{}` or `{"policy_id":"POL0081"}` | Installments, balances and due dates per owned policy |
+| `get_payment_history` | `{}` or `{"policy_id":"POL0081"}` | Transactions on owned policies, newest settlements first |
 | `create_ticket` | `{"topic":"claim"}` | Open ticket for this customer and topic |
 
 Allowed topics are `policy`, `claim` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
@@ -45,6 +47,30 @@ Allowed topics are `policy`, `claim` and `other`. Each uses a predefined summary
 The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Public chat does not yet invoke MCP. The support admin page is still planned.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py -k mcp` for the local protocol, isolation and ticket tests.
+
+## Premium payments and installments
+
+Run `uv run python -m app.db.customers seed` after upgrading. The seed imports the original 80 annual receipts from `data/payments.csv` and adds three fictional policies from [installment_examples.json](data/installment_examples.json). The supplemental fixture is maintained separately from the CSV generator. Repeating the seed preserves existing rows. The combined snapshot has 83 policies, 98 installments and 89 payments.
+
+Sign in using the local OTP steps with a demo phone below. Use the bearer token for `GET /me/payments/summary`, `GET /me/payments/history` or `POST /chat`. The account endpoints return `summaries` and `payments` arrays. Missing records return empty lists. Inconsistent schedules and overpaid installments return a summary error.
+
+| Fictional phone | Frequency | Fully paid | Due now | Next future payment | Outstanding |
+| --- | --- | --- | --- | --- | --- |
+| 0000000004 | Annual | 1/1 | ₹0 | None | ₹0 |
+| 0000000081 | Monthly | 5/12 | ₹300 | ₹500 on 5 Jan 2027 | ₹3,300 |
+| 0000000082 | Quarterly | 2/4 | ₹13,750 | ₹13,750 on 28 Feb 2027 | ₹27,500 |
+| 0000000083 | Half-yearly | 1/2 | ₹0 | ₹7,700 on 1 Mar 2027 | ₹7,700 |
+
+These figures use 25 December 2026 in India. Live results use the current India date. Monthly customer 81 has paid ₹200 toward the sixth ₹500 installment. Its unpaid ₹300 counts toward both the amount due now and the total balance.
+
+Send one standalone question per request, for example `{"message":"How many installments have I paid?"}`, “How many installments are remaining?”, “How much do I need to pay?” or “Show my payment history.” Supported questions return `path=payment`. This route uses the same database functions as MCP directly, with no hosted inference, cache or payment collection. It works with live generation disabled. Mixed requests and conversational follow-ups await agent routing.
+
+- Split the annual premium into 1, 2, 4 or 12 installments in whole INR. Allocate extra rupees to the earliest installments. Anchor dates to the policy start day and shorten them to month end where needed.
+- Count only paid transactions settled through today. A partial installment stays in the remaining count. Pending and failed attempts do not reduce the balance.
+- Due now includes overdue balances and those due today. Overdue means strictly before today. The next amount is the earliest future unpaid balance. Outstanding includes all unpaid balances. These values overlap and must never be added together.
+- Keep premium installments separate from claim co-payments. Razorpay collection and payment webhooks are planned.
+
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_payments.py tests/test_customers.py` to exercise date boundaries, payment arithmetic, chat and account isolation.
 
 ## Public policy chat
 
@@ -67,7 +93,7 @@ LLM_MODEL_ID=apac.amazon.nova-lite-v1:0
 
 A named question such as "Compare Family and Senior co-pay" can incur a Comprehend detection call, a Titan embedding and a generation call. A configured fallback may add one generation call. Chat does not reuse the evaluation cache. Local checks mask common identifiers before Comprehend receives the remaining text. Detection errors stop the request. Only masked questions go to embedding and generation. The APAC profile can process requests across regions.
 
-Use fictional data on localhost only. Input rules and PII detection are imperfect. Public chat has no login requirement, personal data access, rate limiting or per-user spending cap. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
+Use fictional data on localhost only. Input rules and PII detection are imperfect. Public policy Q&A has no account access. Rate limiting and per-user spending caps are pending. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
 
 ## Policy ingestion
 
@@ -242,7 +268,7 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path field distinguishes guard, rule and generation. A named public product can be discussed even when someone says “my policy”. Record lookups, claim decisions and personal details remain outside this endpoint. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
+The response path field distinguishes guard, rule, payment and generation. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Claim decisions and private claim lookups remain outside chat. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
 

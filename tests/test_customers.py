@@ -179,6 +179,8 @@ def test_mcp_transport(client):
     assert {item["name"] for item in tools} == {
         "get_policy",
         "get_claim_status",
+        "get_payment_summary",
+        "get_payment_history",
         "create_ticket",
     }
     for item in tools:
@@ -235,3 +237,132 @@ def test_mcp_ticket_retry_and_ownership(client):
         ).fetchone() == (owner,)
     assert len(set(ids)) == 2
     assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (2,)
+
+
+@pytest.fixture
+def snapshot(monkeypatch):
+    from datetime import date
+
+    from app.db import payments
+
+    monkeypatch.setattr(payments, "today", lambda: date(2026, 12, 25))
+
+
+def test_payment_tools_and_isolation(client, snapshot):
+    http, conn = client
+    a = login(client, "0000000081")
+    b = login(client, "0000000082")
+    for endpoint, key, method in [
+        ("summary", "summaries", "get_payment_summary"),
+        ("history", "payments", "get_payment_history"),
+    ]:
+        url = f"/me/payments/{endpoint}"
+        assert http.get(url).status_code == 401
+        assert http.get(url + "?customer_id=CUST0082", headers=a).status_code == 422
+        response = http.get(url, headers=a)
+        assert response.headers["cache-control"] == "no-store"
+        rows = response.json()[key]
+        assert rows and all(r["policy_id"] == "POL0081" for r in rows)
+        assert tool(http, a, method)["structuredContent"][key] == rows
+        assert (
+            tool(http, b, method, policy_id="POL0081")["structuredContent"][key] == []
+        )
+        assert (
+            tool(http, a, method, policy_id="POL9999")["structuredContent"][key] == []
+        )
+        assert tool(http, a, method, customer_id="CUST0082")["isError"]
+    assert len(rows) == 6 and rows[0]["amount"] == 200
+
+    def summary():
+        return tool(http, a, "get_payment_summary", policy_id="POL0081")[
+            "structuredContent"
+        ]["summaries"][0]
+
+    s = summary()
+    assert (s["paid_installments"], s["remaining_installments"]) == (5, 7)
+    assert (s["total_paid"], s["due_now"], s["overdue"], s["outstanding"]) == (
+        2700,
+        300,
+        300,
+        3300,
+    )
+    assert (s["next_due_date"], s["next_amount"]) == ("2027-01-05", 500)
+    assert s["installments"][5]["status"] == "partial"
+    conn.execute("""INSERT INTO payments VALUES
+        ('PAY1001','POL0081',6,300,'failed',NULL),
+        ('PAY1002','POL0081',6,300,'pending',NULL),
+        ('PAY1003','POL0081',7,500,'paid','2027-01-05')""")
+    assert summary() == s
+    conn.execute(
+        "INSERT INTO payments VALUES ('PAY1004','POL0081',6,300,'paid','2026-12-25')"
+    )
+    assert summary()["paid_installments"] == 6 and summary()["due_now"] == 0
+    conn.execute(
+        "INSERT INTO payments VALUES ('PAY1005','POL0081',6,1,'paid','2026-12-25')"
+    )
+    assert http.get("/me/payments/summary", headers=a).status_code == 503
+    assert tool(http, a, "get_payment_summary")["isError"]
+
+
+def test_payment_chat(client, snapshot, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.api import chat
+
+    http, _ = client
+    headers = login(client, "0000000081")
+    backend = Mock(enabled=False)
+    monkeypatch.setitem(app.dependency_overrides, chat.service, lambda: backend)
+    for question, expected in [
+        ("how many installments I have paid?", "5 of 12"),
+        ("How many installments are remaining?", "7 remaining"),
+        ("What is the amount need to be paid?", "Due now INR 300"),
+        ("How much do I need to pay?", "Total outstanding INR 3,300"),
+        ("How many installments have I paid?", "You paid INR 200 of INR 500"),
+        ("Show my payment history.", "INR 200"),
+    ]:
+        body = {"message": question}
+        assert http.post("/chat", json=body).json()["status"] == "refused"
+        response = http.post("/chat", json=body, headers=headers)
+        assert response.headers["cache-control"] == "no-store"
+        assert response.json()["path"] == "payment"
+        assert expected in response.json()["answer"]
+    assert (
+        http.post(
+            "/chat",
+            json={"message": "Show my payment history for POL0082"},
+            headers=headers,
+        ).json()["status"]
+        == "refused"
+    )
+    assert (
+        http.post(
+            "/chat",
+            json={"message": "How much do I owe?"},
+            headers={"Authorization": "Bearer bad"},
+        ).status_code
+        == 401
+    )
+    assert not backend.mock_calls
+
+
+def test_payment_frequencies(client, snapshot):
+    http, conn = client
+    for phone, frequency, now, balance in [
+        ("0000000004", "annual", 0, 0),
+        ("0000000082", "quarterly", 13750, 27500),
+        ("0000000083", "half_yearly", 0, 7700),
+    ]:
+        headers = login(client, phone)
+        s = http.get("/me/payments/summary", headers=headers).json()["summaries"][0]
+        assert (s["frequency"], s["due_now"], s["outstanding"]) == (
+            frequency,
+            now,
+            balance,
+        )
+        if frequency == "annual":
+            assert s["remaining_installments"] == 0 and s["next_due_date"] is None
+    lead = login(client, "0000000099")
+    assert http.get("/me/payments/summary", headers=lead).json() == {"summaries": []}
+    conn.execute("DELETE FROM installments WHERE policy_id='POL0083' AND number=2")
+    assert http.get("/me/payments/summary", headers=headers).status_code == 503

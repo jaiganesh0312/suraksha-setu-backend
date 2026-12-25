@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.api import auth
 from app.db.customers import claims_for, open_ticket, policies_for
+from app.db.payments import history_for, summaries_for
 
 server = Server("SurakshaSetu")
 mcp_router = APIRouter(dependencies=[Depends(auth.demo_only)])
@@ -25,6 +26,14 @@ class PolicyInput(BaseModel):
 
 class ClaimInput(PolicyInput):
     claim_id: str | None = Field(default=None, pattern=r"^CLM[0-9]{4,12}$")
+
+
+class SummaryInput(PolicyInput):
+    policy_id: str | None = Field(default=None, pattern=r"^POL[0-9]{4,12}$")
+
+
+class HistoryInput(SummaryInput):
+    pass
 
 
 class TicketInput(PolicyInput):
@@ -41,6 +50,14 @@ TOOLS = {
     "get_claim_status": (
         ClaimInput,
         "Read live claims, optionally filtered by claim ID.",
+    ),
+    "get_payment_summary": (
+        SummaryInput,
+        "Read own premium installment counts, overdue, due now, next and outstanding amounts in INR.",
+    ),
+    "get_payment_history": (
+        HistoryInput,
+        "List own premium transactions by date in INR.",
     ),
     "create_ticket": (
         TicketInput,
@@ -66,6 +83,10 @@ async def list_tools():
 
 def execute(owner, args):
     with auth.connect() as conn:
+        if isinstance(args, HistoryInput):
+            return {"payments": history_for(conn, owner, args.policy_id)}
+        if isinstance(args, SummaryInput):
+            return {"summaries": summaries_for(conn, owner, args.policy_id)}
         if isinstance(args, TicketInput):
             return {"ticket": open_ticket(conn, owner, TOPICS[args.topic])}
         if isinstance(args, ClaimInput):

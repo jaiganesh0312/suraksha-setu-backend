@@ -1,14 +1,15 @@
-"""Stateless public policy questions. No customer, payment or claim tools."""
+"""Public policy answers and isolated, authenticated premium lookups."""
 
 import subprocess
 from functools import lru_cache
 from typing import Annotated, Literal
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.api import auth, payment_chat
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
@@ -94,7 +95,11 @@ def service():
 
 
 def guard(text):
-    if public.blocked(text):
+    if (
+        public.blocked(text)
+        or payment_chat.PRIVATE.search(text)
+        or payment_chat.intent(text)
+    ):
         return ChatResponse(
             status="refused",
             answer="This public chat only explains policy wording. I can’t access personal records, decide claims or give medical advice.",
@@ -115,6 +120,10 @@ def guard(text):
 @router.post("/chat", response_model=ChatResponse)
 def chat(
     body: Question,
+    request: Request,
+    credentials: Annotated[
+        auth.HTTPAuthorizationCredentials | None, Depends(auth.bearer)
+    ],
     response: Response,
     backend: Annotated[ChatService, Depends(service)],
 ):
@@ -122,6 +131,19 @@ def chat(
     text = public.normalize(body.message)
     if not text:
         raise HTTPException(422, "Enter a policy question.")
+    if kind := payment_chat.intent(text):
+        if not credentials or not auth.AuthSettings().mock_auth_enabled:
+            return ChatResponse(
+                status="refused", answer="Sign in to check your premium payments."
+            )
+        auth.demo_only(request)
+        try:
+            with auth.connect() as conn:
+                customer = auth.owner(conn, credentials)
+                result = payment_chat.answer(conn, customer, kind)
+            return ChatResponse(status="answered", path="payment", answer=result)
+        except (psycopg.Error, ValueError):
+            raise unavailable() from None
     if decision := guard(text):
         return decision
     try:

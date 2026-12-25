@@ -8,6 +8,7 @@ from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from app.db.payments import seed_payments
 from app.db.policies import connect
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -85,6 +86,7 @@ def seed(conn):
                 rows = csv.reader(f)
                 next(rows)
                 cur.executemany(statement, ([v or None for v in row] for row in rows))
+        seed_payments(cur, DATA)
 
 
 def policies_for(conn, owner):
@@ -92,7 +94,7 @@ def policies_for(conn, owner):
         return cur.execute(
             """
             SELECT p.id, p.plan_id, s.name AS plan_name, s.si AS sum_insured,
-                   p.start_date, p.end_date, p.premium, p.status
+                   p.start_date, p.end_date, p.premium, p.status, p.frequency
             FROM policies p JOIN plans s ON s.id=p.plan_id
             WHERE p.customer_id=%s ORDER BY p.start_date DESC, p.id
         """,
