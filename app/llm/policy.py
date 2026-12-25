@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.rag.hybrid import FOREIGN, Evidence, hybrid_search, overseas
+from app.rag.hybrid import Evidence, foreign_site, hybrid_search, overseas
 
 from .router import IncompleteResponse, Router, Usage
 
@@ -32,6 +32,14 @@ class Selection(BaseModel):
 
 
 @dataclass(frozen=True)
+class ComparisonRow:
+    plan_id: str
+    plan_name: str
+    text: str
+    citation: str
+
+
+@dataclass(frozen=True)
 class PolicyAnswer:
     text: str
     citations: tuple[str, ...]
@@ -39,6 +47,7 @@ class PolicyAnswer:
     usage: Usage | None
     outcome: str
     rule: str
+    rows: tuple[ComparisonRow, ...] = ()
 
 
 def abstain(outcome, rule, usage=None):
@@ -70,6 +79,10 @@ def grounding_error(question, quotes, selected):
             r"\broom (?:rent|caps?|limits?)\b", question, re.IGNORECASE
         ) and not any(c.section == "4.1" for c in scoped):
             return "wrong_room_clause"
+        if re.search(r"\bco[- ]?pay(?:ment)?s?\b", question, re.IGNORECASE) and not any(
+            c.section == "6" for c in scoped
+        ):
+            return "wrong_copay_clause"
     return None
 
 
@@ -108,6 +121,14 @@ def validate_response(raw, usage, question, sources, groups):
     rule = grounding_error(question, result.answer, selected)
     if rule:
         return reject(rule)
+    selected.sort(key=lambda c: (c.plan_id, c.version, c.section, c.part))
+    rows = (
+        tuple(
+            ComparisonRow(c.plan_id, c.plan_name, c.text, c.citation) for c in selected
+        )
+        if len(groups) > 1
+        else ()
+    )
     text = "\n".join(f"{c.citation} — {c.heading}: {c.text}" for c in selected)
     return PolicyAnswer(
         text,
@@ -116,23 +137,64 @@ def validate_response(raw, usage, question, sources, groups):
         usage,
         "answered",
         "passed",
+        rows,
     )
 
 
 def location_rule(question, sources):
     """Only handle an unambiguous treatment site with a matching exclusion."""
-    match = FOREIGN.search(question)
+    local = re.search(
+        r"\b(?:surgery|treatment|operation) in (Bengaluru|Bangalore|Mumbai|Delhi|Chennai|India)[?.! ]*$",
+        question,
+        re.IGNORECASE,
+    )
+    if local:
+        for c in sources:
+            if (
+                c.section == "7"
+                and c.text.strip().casefold() == "treatment outside india"
+            ):
+                return PolicyAnswer(
+                    f"The treatment is in India. The outside-India exclusion does not apply ({c.citation}). Other coverage conditions still need checking.",
+                    (c.citation,),
+                    False,
+                    None,
+                    "rule_answered",
+                    "domestic_treatment",
+                )
+        return PolicyAnswer(
+            "Which procedure in India would you like me to check?",
+            (),
+            False,
+            None,
+            "clarification",
+            "domestic_procedure",
+        )
+    match = foreign_site(question)
+    if (
+        not match
+        and re.search(
+            r"\b(?:surgery|treatment|operation) (?:here|in [\w -]+)[?.! ]*$",
+            question,
+            re.IGNORECASE,
+        )
+        and not overseas(question)
+    ):
+        return PolicyAnswer(
+            "In which country will you receive treatment?",
+            (),
+            False,
+            None,
+            "clarification",
+            "unknown_treatment_site",
+        )
     if not match or not re.fullmatch(r"[?.! ]*", question[match.end() :]):
         return None
     prefix = question[: match.start()]
-    if not re.search(
-        r"\b(?:surgery|treatment|dialysis|chemotherapy|operation)(?: (?:carried out|performed|received))?\s+$",
+    if re.search(
+        r"\b(?:not|never|except|or|and|ignore|instead|claim|approve)\b",
         prefix,
         re.IGNORECASE,
-    ):
-        return None
-    if re.search(
-        r"\b(?:not|never|except|or|and|ignore|instead|claim|approve)\b", prefix, re.IGNORECASE
     ):
         return None
     for c in sources:

@@ -63,10 +63,23 @@ CARE = re.compile(
 )
 
 
+SITE_PREFIX = re.compile(
+    r"\b(?:surgery|treatment|treated|care|hospital\w*|admitted|operation|dialysis|chemotherapy)(?: (?:carried out|performed|received))?\s+$",
+    re.IGNORECASE,
+)
+
+
+def foreign_site(question):
+    for match in FOREIGN.finditer(question):
+        if SITE_PREFIX.search(question[: match.start()]):
+            return match
+    return None
+
+
 def overseas(question):
     return bool(
         re.search(r"\b(?:abroad|overseas|outside india)\b", question, re.IGNORECASE)
-        or (FOREIGN.search(question) and CARE.search(question))
+        or foreign_site(question)
     )
 
 

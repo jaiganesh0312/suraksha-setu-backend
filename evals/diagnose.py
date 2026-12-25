@@ -17,13 +17,8 @@ QUESTIONS = {
 
 
 class _Capture(Bedrock):
-    def _invoke(self, body):
-        self.entry = {"request": body}
-        data = super()._invoke(body)
-        self.entry.update(
-            stop_reason=data["stopReason"], raw=data["output"]["message"]["content"]
-        )
-        return data
+    def trace(self, body, entry):
+        self.entry = {"request": body, **entry}
 
 
 def run():

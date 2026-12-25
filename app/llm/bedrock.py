@@ -14,6 +14,7 @@ from .router import (
     Settings,
     Unavailable,
 )
+from .traces import record, redact
 
 
 class Bedrock:
@@ -79,7 +80,23 @@ class Bedrock:
             ):
                 raise Unavailable("Bedrock unavailable")
             raise ModelError("Bedrock request failed")
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout)
+        raw = [
+            redact(block.get("text", ""))
+            for block in data.get("output", {}).get("message", {}).get("content", [])
+        ]
+        self.trace(
+            body,
+            {
+                "raw": raw,
+                "stop_reason": data.get("stopReason"),
+                "usage": data.get("usage"),
+            },
+        )
+        return data
+
+    def trace(self, body, entry):
+        record(entry)
 
 
 def configured_router() -> Router:
