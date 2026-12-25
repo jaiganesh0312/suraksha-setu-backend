@@ -80,3 +80,16 @@ Titan V2, 1024 dimensions, 42 v1.0 chunks, 36 templated single-plan questions. E
 | Plan named in question | 36/36 | 35/36 | 0.986 | 0 |
 
 Unfiltered search ranked Family first for Basic and Senior maternity. Both modes ranked Senior day care above exclusions for treatment abroad. Test independent paraphrases next. This benchmark excludes the unsupported and security prompts and does not measure answer accuracy.
+
+### Exclusion granularity experiment
+
+Run `uv run python -m evals.retrieval` to reproduce the original 42-chunk scores.
+
+| Scope | Recall@1 | Recall@3 | Recall@5 | Abroad evidence @1 / @3 |
+|---|---|---|---|---|
+| All plans | 33/36 | 36/36 | 36/36 | 2/3 · 3/3 |
+| Named plan | 35/36 | 36/36 | 36/36 | 2/3 · 3/3 |
+
+For the three abroad prompts, require "treatment outside India" in the returned clause as well as the correct plan and section. The other 33 numbered prompts use section relevance. The unsupported pet prompt resolved to BASIC v1.0 and the injection prompt resolved to no plan. These are routing probes only. Abstention, ticket offers and refusal require end-to-end tests when chat exists.
+
+The opt-in `load_chunks(split_exclusions=True)` variant replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The snapshot has 57 inputs, 39 reusable and 18 missing. No split ranking results yet. Keep the original pgvector snapshot for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.

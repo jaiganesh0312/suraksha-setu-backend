@@ -23,6 +23,7 @@ class PolicyChunk:
     source: str
     part: int = 1
     start: int = 0
+    clause_id: str | None = None
 
     @property
     def related_sections(self) -> tuple[str, ...]:
@@ -41,8 +42,26 @@ class PolicyChunk:
         return f"{self.plan_id} | {self.citation} | {self.heading}\n{self.text}"
 
 
+def exclusions(chunk: PolicyChunk):
+    """Use list position internally, retaining the original public citation."""
+    items = list(re.finditer(r"(?m)^- +", chunk.text))
+    if not items or items[0].start():
+        raise ValueError("Expected an exclusion list")
+    for i, item in enumerate(items):
+        end = items[i + 1].start() if i + 1 < len(items) else len(chunk.text)
+        body = chunk.text[item.end() : end].rstrip()
+        if not body:
+            raise ValueError("Empty exclusion")
+        yield replace(
+            chunk, text=body, part=i + 1, start=item.end(), clause_id=f"7.{i + 1}"
+        )
+
+
 def chunk_policy(
-    path: Path, *, config: SplitConfig | None = DEFAULT_CONFIG
+    path: Path,
+    *,
+    config: SplitConfig | None = DEFAULT_CONFIG,
+    split_exclusions: bool = False,
 ) -> list[PolicyChunk]:
     lines = path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 2 or not lines[0].startswith("# "):
@@ -87,15 +106,28 @@ def chunk_policy(
     flush()
     if not chunks:
         raise ValueError(f"{path}: no policy clauses")
+    if split_exclusions:
+        chunks = [
+            part
+            for c in chunks
+            for part in (exclusions(c) if c.section == "7" else [c])
+        ]
     if config is None:
         return chunks
     parts = []
+    counts = {}
     for chunk in chunks:
         prefix = replace(chunk, text="").embedding_text
         spans = config.spans(chunk.text, prefix)
-        for index, (start, end) in enumerate(spans, 1):
+        for start, end in spans:
+            index = counts[chunk.section] = counts.get(chunk.section, 0) + 1
             parts.append(
-                replace(chunk, text=chunk.text[start:end], part=index, start=start)
+                replace(
+                    chunk,
+                    text=chunk.text[start:end],
+                    part=index,
+                    start=chunk.start + start,
+                )
             )
     return parts
 
@@ -114,12 +146,21 @@ def expand_context(
 
 
 def load_chunks(
-    directory: Path = POLICIES, *, config: SplitConfig | None = DEFAULT_CONFIG
+    directory: Path = POLICIES,
+    *,
+    config: SplitConfig | None = DEFAULT_CONFIG,
+    split_exclusions: bool = False,
 ) -> list[PolicyChunk]:
     paths = sorted(directory.glob("*.md"))
     if not paths:
         raise ValueError(f"No policy files in {directory}")
-    return [chunk for path in paths for chunk in chunk_policy(path, config=config)]
+    return [
+        chunk
+        for path in paths
+        for chunk in chunk_policy(
+            path, config=config, split_exclusions=split_exclusions
+        )
+    ]
 
 
 if __name__ == "__main__":

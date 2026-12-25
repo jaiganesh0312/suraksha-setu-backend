@@ -10,9 +10,12 @@ from app.rag.embed import CACHE, build_texts
 QUERY_CACHE = CACHE / "eval"
 
 
+def all_cases():
+    return json.loads((POLICIES.parent / "eval_questions.json").read_text())
+
+
 def cases():
-    rows = json.loads((POLICIES.parent / "eval_questions.json").read_text())
-    return [r for r in rows if re.fullmatch(r"\d+(?:\.\d+)*", r["section"])]
+    return [r for r in all_cases() if re.fullmatch(r"\d+(?:\.\d+)*", r["section"])]
 
 
 if __name__ == "__main__":
