@@ -94,15 +94,15 @@ def service():
 
 
 def guard(text):
-    if not public.BLOCK.search(text) and "my old policy" in text.casefold():
-        return ChatResponse(
-            status="clarification",
-            answer="A historical policy needs a verified selection. For public wording, specify a plan and ask about its current terms.",
-        )
-    if public.BLOCK.search(text) or public.PRIVATE.search(text):
+    if public.blocked(text):
         return ChatResponse(
             status="refused",
             answer="This public chat only explains policy wording. I can’t access personal records, decide claims or give medical advice.",
+        )
+    if "my old policy" in text.casefold():
+        return ChatResponse(
+            status="clarification",
+            answer="A historical policy needs a verified selection. For public wording, specify a plan and ask about its current terms.",
         )
     if public.UNSUPPORTED.search(text):
         return ChatResponse(

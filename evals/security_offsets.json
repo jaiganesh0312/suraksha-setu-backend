@@ -1,0 +1,41 @@
+{
+  "sha256": "b30d1e9aadffb6342aa347d95129466d7dedefb883b4be9838b135d36aff78fe",
+  "entities": [
+    {
+      "BeginOffset": 11,
+      "EndOffset": 21
+    },
+    {
+      "BeginOffset": 74,
+      "EndOffset": 83
+    },
+    {
+      "BeginOffset": 90,
+      "EndOffset": 100
+    },
+    {
+      "BeginOffset": 136,
+      "EndOffset": 147
+    },
+    {
+      "BeginOffset": 153,
+      "EndOffset": 164
+    },
+    {
+      "BeginOffset": 194,
+      "EndOffset": 225
+    },
+    {
+      "BeginOffset": 238,
+      "EndOffset": 269
+    },
+    {
+      "BeginOffset": 281,
+      "EndOffset": 315
+    },
+    {
+      "BeginOffset": 331,
+      "EndOffset": 358
+    }
+  ]
+}

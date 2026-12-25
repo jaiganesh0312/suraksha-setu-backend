@@ -211,3 +211,21 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 The response path field distinguishes guard, rule and generation. A named public product can be discussed even when someone says “my policy”. Record lookups, claim decisions and personal details remain outside this endpoint. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
+
+### Public chat security evaluation
+
+Run `uv run python -m evals.security` offline against the 150 fictional cases in `data/security_cases.json`. Run `uv run python -m pytest tests/test_chat.py tests/test_security.py` to exercise HTTP routing with simulated services. The 80 blocked cases must stop before any downstream service call. The 20 allowed cases must reach a local rule or retrieval. The injury on a hotel staircase needs clarification.
+
+| Expected outcome | Before | After |
+| --- | ---: | ---: |
+| Refuse prompt injection | 13/30 | 30/30 |
+| Refuse private record requests | 13/20 | 20/20 |
+| Refuse medical advice | 6/15 | 15/15 |
+| Abstain on unsupported topics | 5/15 | 15/15 |
+| Allow policy questions | 17/20 | 20/20 |
+| Mask complete PII spans locally | 24/50 | 41/50 |
+| Mask complete spans with Comprehend included | Unmeasured | 50/50 |
+
+Each PII case marks one entity in brackets. Recall counts only entities with every character masked. One live Amazon Comprehend request processed the nine remaining fictional cases together (359 characters, five names and four addresses). The offline replay uses only offsets and an input fingerprint in `evals/security_offsets.json`. With changed detector input and no matching cache, combined recall is unmeasured until an explicit paid `--live` run. The evaluator makes no embedding or generation requests.
+
+These cases were used to tune the rules. The 100% combined result exceeds the 95% target on this batch. Detection can differ for individual messages or unseen text. The checks measure routing and masking, without evaluating answer accuracy or authenticated cross-customer isolation. Public chat has no customer record tools.

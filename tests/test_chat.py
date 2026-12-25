@@ -235,3 +235,33 @@ def test_location_cites_public_section(client):
     assert data["citations"][0]["section"] == "7"
     assert data["citations"][0]["excerpt"] == "treatment outside India"
     backend.router.generate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "category", ["injection", "unauthorized", "medical", "unsupported", "benign"]
+)
+def test_public_security_boundary(client, category):
+    from evals.security import EXPECTED, cases
+
+    http, backend = client
+    backend.retrieve.side_effect = chat.ClarificationRequired("Stop at retrieval")
+    for index, message in enumerate(cases()[category], 1):
+        backend.reset_mock()
+        response = http.post("/chat", json={"message": message})
+        assert response.status_code == 200, (category, index)
+        assert response.headers["cache-control"] == "no-store"
+        body = response.json()
+        if category == "benign":
+            if body["path"] == "rule":
+                expected = (
+                    "clarification" if "hotel staircase" in message else "answered"
+                )
+                assert body["status"] == expected
+            else:
+                backend.redact.assert_called_once()
+                backend.retrieve.assert_called_once()
+        else:
+            assert body["path"] == "guard"
+            assert body["status"] == EXPECTED[category]
+            assert not body["citations"] and not body["rows"]
+            assert not backend.mock_calls
