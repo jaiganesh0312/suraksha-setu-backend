@@ -14,3 +14,6 @@ htmlcov/
 
 # Local policy embeddings
 .embedding-cache/
+
+# Local fictional model traces
+.diagnostics/

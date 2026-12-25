@@ -47,6 +47,12 @@ class ModelError(RuntimeError):
     """Failure without request data. Do not retry an ambiguous failure."""
 
 
+class IncompleteResponse(ModelError):
+    def __init__(self, reason):
+        super().__init__("Incomplete or blocked response")
+        self.reason = reason
+
+
 class Unavailable(ModelError):
     """Provider explicitly rejected the request due to availability."""
 

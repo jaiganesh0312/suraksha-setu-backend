@@ -6,7 +6,14 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .router import Completion, ModelError, Router, Settings, Unavailable
+from .router import (
+    Completion,
+    IncompleteResponse,
+    ModelError,
+    Router,
+    Settings,
+    Unavailable,
+)
 
 
 class Bedrock:
@@ -18,39 +25,9 @@ class Bedrock:
             "inferenceConfig": {"maxTokens": 256, "temperature": 0.0},
         }
         try:
-            with TemporaryDirectory() as tmp:
-                path = Path(tmp) / "request.json"
-                path.write_text(json.dumps(body), encoding="utf-8")
-                result = subprocess.run(
-                    [
-                        "aws",
-                        "bedrock-runtime",
-                        "converse",
-                        "--cli-input-json",
-                        path.as_uri(),
-                        "--output",
-                        "json",
-                        "--no-cli-pager",
-                        "--no-cli-auto-prompt",
-                    ],
-                    env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
-                    capture_output=True,
-                    timeout=20,
-                    check=False,
-                )
-            if result.returncode:
-                if any(
-                    code in result.stderr
-                    for code in (
-                        b"(ThrottlingException)",
-                        b"(ServiceUnavailableException)",
-                    )
-                ):
-                    raise Unavailable("Bedrock unavailable")
-                raise ModelError("Bedrock request failed")
-            data = json.loads(result.stdout)
+            data = self._invoke(body)
             if data["stopReason"] != "end_turn":
-                raise ModelError("Incomplete or blocked response")
+                raise IncompleteResponse(data["stopReason"])
             blocks = data["output"]["message"]["content"]
             usage = data["usage"]
             counts = (usage["inputTokens"], usage["outputTokens"])
@@ -70,6 +47,39 @@ class Bedrock:
             TypeError,
         ):
             raise ModelError("Bedrock invocation or response error") from None
+
+    def _invoke(self, body):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "request.json"
+            path.write_text(json.dumps(body), encoding="utf-8")
+            result = subprocess.run(
+                [
+                    "aws",
+                    "bedrock-runtime",
+                    "converse",
+                    "--cli-input-json",
+                    path.as_uri(),
+                    "--output",
+                    "json",
+                    "--no-cli-pager",
+                    "--no-cli-auto-prompt",
+                ],
+                env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+        if result.returncode:
+            if any(
+                code in result.stderr
+                for code in (
+                    b"(ThrottlingException)",
+                    b"(ServiceUnavailableException)",
+                )
+            ):
+                raise Unavailable("Bedrock unavailable")
+            raise ModelError("Bedrock request failed")
+        return json.loads(result.stdout)
 
 
 def configured_router() -> Router:

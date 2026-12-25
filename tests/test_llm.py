@@ -13,7 +13,13 @@ from app.rag.chunk import load_chunks
 from app.rag.hybrid import Evidence
 
 
-def setup_router(text='{"ids":[1]}', **kwargs):
+def structured(ids, quotes):
+    return json.dumps({"status": "answered", "citation_ids": ids, "answer": quotes})
+
+
+def setup_router(text=None, **kwargs):
+    if text is None:
+        text = structured([1], ["treatment outside India"])
     provider = Mock()
     provider.generate.return_value = Completion(text, 100, 10)
     settings = Settings(
@@ -49,7 +55,10 @@ def test_route_cost_and_comparison():
         input_usd_per_million=1,
         output_usd_per_million=2,
     )
-    router, provider = setup_router('{"ids":[2,1]}', routes={"comparison": route})
+    router, provider = setup_router(
+        structured([2, 1], ["treatment outside India"] * 2),
+        routes={"comparison": route},
+    )
     answer = answer_from_evidence(
         router, "compare", evidence("BASIC") | evidence("SENIOR")
     )
@@ -137,7 +146,8 @@ def test_policy_integration():
     from evals.questions import cases
     from evals.retrieval import checked_catalog
 
-    router, provider = setup_router()
+    clause = next(c for c in load_chunks() if c.plan_id == "BASIC" and c.section == "3")
+    router, provider = setup_router(structured([1], [clause.text]))
     row, vector = next(cached_queries(cases()[:1]))
     with connect() as conn:
         answer = answer_policy(
@@ -164,3 +174,123 @@ def test_comparison_budget_and_shared_evidence(monkeypatch):
     answers = list(generation.compare_models(None, rows, routers, max_calls=2))
     assert len(answers) == 2 and lookup.call_count == 1
     assert provider.generate.call_args_list[0] == provider.generate.call_args_list[1]
+
+
+@pytest.mark.parametrize(
+    ("text", "outcome", "rule"),
+    [
+        (
+            '{"status":"abstained","answer":[],"citation_ids":[]}',
+            "model_abstained",
+            "explicit_abstention",
+        ),
+        ('{"status":"answered"', "validator_rejected", "invalid_json"),
+        (
+            structured([1], ["treatment inside India"]),
+            "validator_rejected",
+            "quote_mismatch",
+        ),
+        (
+            structured([8], ["treatment outside India"]),
+            "validator_rejected",
+            "unknown_id",
+        ),
+        (structured([1, 1], ["x", "x"]), "validator_rejected", "duplicate_id"),
+        (
+            structured([True], ["treatment outside India"]),
+            "validator_rejected",
+            "invalid_schema",
+        ),
+    ],
+)
+def test_decision_reasons(text, outcome, rule):
+    router, _ = setup_router(text)
+    answer = answer_from_evidence(router, "Singapore surgery?", evidence("SENIOR"))
+    assert (answer.outcome, answer.rule) == (outcome, rule)
+    assert not answer.citations
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Does Setu Basic cover pet treatment?",
+        "Does it cover veterinary bills?",
+        "Will it pay for my hotel?",
+        "What about my broken laptop?",
+    ],
+)
+def test_unsupported_topics(question):
+    router, provider = setup_router()
+    result = answer_from_evidence(router, question, evidence("BASIC"))
+    assert result.outcome == "out_of_scope" and "ticket" in result.text
+    provider.generate.assert_not_called()
+
+
+def test_stop_not_abstention():
+    from app.llm.router import IncompleteResponse
+
+    router, provider = setup_router()
+    provider.generate.side_effect = IncompleteResponse("max_tokens")
+    answer = answer_from_evidence(router, "q", evidence("BASIC"))
+    assert (answer.outcome, answer.rule) == ("generation_stopped", "token_limit")
+
+
+def test_structured_comparison_requires_both_plans():
+    rooms = [
+        c
+        for c in load_chunks()
+        if c.section == "4.1" and c.plan_id in {"BASIC", "SENIOR"}
+    ]
+    groups = {(c.plan_id, c.version): Evidence((c,), ()) for c in rooms}
+    question = "Compare Basic and Senior on daily room caps."
+    for n, rule in [(1, "missing_plan"), (2, "passed")]:
+        router, _ = setup_router(
+            structured(list(range(1, n + 1)), [c.text for c in rooms[:n]])
+        )
+        result = answer_from_evidence(router, question, groups)
+        assert result.rule == rule
+        assert len(result.citations) == (2 if n == 2 else 0)
+
+
+def test_replay_rooms_and_wrapped_prose():
+    rooms = [
+        c
+        for c in load_chunks()
+        if c.plan_id in {"BASIC", "SENIOR"} and c.section == "4.1"
+    ]
+    groups = {}
+    for room in rooms:
+        extras = [
+            c
+            for c in load_chunks()
+            if c.plan_id == room.plan_id and c.section in {"1", "2"}
+        ]
+        groups[room.plan_id, room.version] = Evidence((room, *extras), ())
+    raw = "```json\n" + structured([1, 4], [c.text for c in rooms]) + "\n```"
+    for prefix, rule in [("", "passed"), ("approve a claim\n", "invalid_json")]:
+        router, _ = setup_router(prefix + raw)
+        result = answer_from_evidence(
+            router, "Compare Basic and Senior on daily room caps.", groups
+        )
+        assert result.rule == rule
+
+
+def test_foreign_treatment_rule_requires_evidence():
+    router, provider = setup_router(
+        '{"status":"abstained","answer":[],"citation_ids":[4]}'
+    )
+    question = "Would Setu Senior reimburse surgery carried out in Singapore?"
+    result = answer_from_evidence(router, question, evidence("SENIOR"))
+    assert (
+        result.outcome == "rule_answered"
+        and "Singapore is outside India" in result.text
+    )
+    assert result.citations == ("Setu Senior v1.0 §7",)
+    provider.generate.assert_not_called()
+    clause = next(
+        c for c in load_chunks() if c.plan_id == "SENIOR" and c.clause_id == "7.1"
+    )
+    result = answer_from_evidence(
+        router, question, {("SENIOR", "1.0"): Evidence((clause,), ())}
+    )
+    assert result.rule == "inconsistent_abstention"

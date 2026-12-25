@@ -155,6 +155,14 @@ Generation is off by default. Copy individual settings from .env.example to your
 
 LLM_ROUTES can map policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
 
-The model selects source IDs. The backend renders exact excerpts with plan, version, section and heading. Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. This validates source identity, not semantic completeness. Provider errors raise ModelError. No ticket is created automatically.
+The model returns status, ordered verbatim excerpts and citation IDs. The backend renders exact excerpts with plan, version, section and heading. Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. This validates source identity, not semantic completeness. Provider errors raise ModelError. No ticket is created automatically.
 
 For controlled comparisons, evals.generation.compare_models takes reviewed cached rows, named routers without fallback and an explicit max_calls budget (default zero). It retrieves once per question and yields answers with usage for review. Live calls can incur charges.
+
+### Diagnosing policy answers
+
+Inspect PolicyAnswer.outcome and rule separately from the displayed fallback. A well-formed empty abstention is model_abstained. Invalid JSON, inconsistent abstentions, unknown IDs, incomplete comparisons and unsupported quotes are validator_rejected with different rules. A non-end-turn response is generation_stopped. No raw prompts or responses are recorded on normal requests.
+
+The validator accepts one complete JSON code fence, checks IDs against retrieved chunks, requires each requested plan/version and compares quotes against the full source text after whitespace normalization. This protects wording and exceptions but does not prove general semantic relevance. A narrow treatment-location rule can cite an explicit overseas exclusion directly (rule_answered). Unsupported topic checks are limited and do not replace input safety controls.
+
+The opt-in evals.diagnose module is restricted to two fictional queries and the APAC Nova Lite profile. Running it with --live can incur up to two generation charges. Existing per-case trace files are skipped. Traces under .diagnostics/ are ignored by Git. Keep raw traces out of application logging. The geographic rule can answer without a provider request, leaving the request and raw fields null.
