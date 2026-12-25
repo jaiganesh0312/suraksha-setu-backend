@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.rag.hybrid import Evidence, foreign_site, hybrid_search, overseas
 
+from .facts import verified_text
 from .router import IncompleteResponse, Router, Usage
 
 SYSTEM = """Answer fictional policy questions using only the provided excerpts.
@@ -61,28 +62,25 @@ def abstain(outcome, rule, usage=None):
     )
 
 
-def grounding_error(question, quotes, selected):
-    # Match complete clauses so the model cannot drop exceptions or change limits.
-    if len(quotes) != len(selected) or any(
-        " ".join(q.split()) != " ".join(c.text.split())
-        for q, c in zip(quotes, selected, strict=True)
-    ):
-        return "quote_mismatch"
-    if overseas(question) and not any(
-        c.section == "7" and "treatment outside india" in c.text.casefold()
-        for c in selected
-    ):
-        return "missing_geographic_exclusion"
+def grounding_error(question, selected):
+    requirements = (
+        (r"\broom (?:rent|caps?|limits?)\b", "4.1", "wrong_room_clause"),
+        (r"\bco[- ]?pay(?:ment)?s?\b", "6", "wrong_copay_clause"),
+        (r"\bsum insured\b", "3", "wrong_sum_insured_clause"),
+        (r"\bambulance\b", "4.3", "wrong_ambulance_clause"),
+        (r"\bmaternity\b", "4.5", "wrong_maternity_clause"),
+    )
     for scope in {(c.plan_id, c.version) for c in selected}:
         scoped = [c for c in selected if (c.plan_id, c.version) == scope]
-        if re.search(
-            r"\broom (?:rent|caps?|limits?)\b", question, re.IGNORECASE
-        ) and not any(c.section == "4.1" for c in scoped):
-            return "wrong_room_clause"
-        if re.search(r"\bco[- ]?pay(?:ment)?s?\b", question, re.IGNORECASE) and not any(
-            c.section == "6" for c in scoped
+        sections = {c.section for c in scoped}
+        if overseas(question) and not any(
+            c.section == "7" and "treatment outside india" in c.text.casefold()
+            for c in scoped
         ):
-            return "wrong_copay_clause"
+            return "missing_geographic_exclusion"
+        for pattern, section, error in requirements:
+            if re.search(pattern, question, re.IGNORECASE) and section not in sections:
+                return error
     return None
 
 
@@ -118,18 +116,31 @@ def validate_response(raw, usage, question, sources, groups):
     selected = [sources[i - 1] for i in ids]
     if {(c.plan_id, c.version) for c in selected} != set(groups):
         return reject("missing_plan")
-    rule = grounding_error(question, result.answer, selected)
+    if len(result.answer) != len(selected):
+        return reject("answer_count")
+    rendered = {}
+    for chunk, claim in zip(selected, result.answer, strict=True):
+        checked = verified_text(question, chunk, claim)
+        if checked is None:
+            return reject(
+                "fact_mismatch"
+                if chunk.section in {"3", "4.1", "4.3", "6"}
+                else "quote_mismatch"
+            )
+        rendered[chunk] = checked
+    rule = grounding_error(question, selected)
     if rule:
         return reject(rule)
     selected.sort(key=lambda c: (c.plan_id, c.version, c.section, c.part))
     rows = (
         tuple(
-            ComparisonRow(c.plan_id, c.plan_name, c.text, c.citation) for c in selected
+            ComparisonRow(c.plan_id, c.plan_name, rendered[c], c.citation)
+            for c in selected
         )
         if len(groups) > 1
         else ()
     )
-    text = "\n".join(f"{c.citation} — {c.heading}: {c.text}" for c in selected)
+    text = "\n".join(f"{c.citation} — {c.heading}: {rendered[c]}" for c in selected)
     return PolicyAnswer(
         text,
         tuple(dict.fromkeys(c.citation for c in selected)),

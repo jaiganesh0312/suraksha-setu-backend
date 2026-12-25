@@ -163,7 +163,7 @@ For controlled comparisons, evals.generation.compare_models takes reviewed cache
 
 Inspect PolicyAnswer.outcome and rule separately from the displayed fallback. A well-formed empty abstention is model_abstained. Invalid JSON, inconsistent abstentions, unknown IDs, incomplete comparisons and unsupported quotes are validator_rejected with different rules. A non-end-turn response is generation_stopped. Normal Bedrock requests retain redacted response blocks locally and omit the prompt.
 
-The validator accepts one complete JSON code fence, checks IDs against retrieved chunks, requires each requested plan/version and compares quotes against the full source text after whitespace normalization. This protects wording and exceptions but does not prove general semantic relevance. A narrow treatment-location rule can cite an explicit overseas exclusion directly (rule_answered). Unsupported topic checks are limited and do not replace input safety controls.
+The validator accepts one complete JSON code fence, checks IDs against retrieved chunks, requires each requested plan/version and checks full quotations or narrowly defined numeric facts against the cited wording. This protects wording and exceptions but does not prove general semantic relevance. A narrow treatment-location rule can cite an explicit overseas exclusion directly (rule_answered). Unsupported topic checks are limited and do not replace input safety controls.
 
 The opt-in evals.diagnose module is restricted to two fictional queries and the APAC Nova Lite profile. Running it with --live can incur up to two generation charges. Existing per-case trace files are skipped. Traces under .diagnostics/ are ignored by Git. Keep raw traces out of application logging. The geographic rule can answer without a provider request, leaving the request and raw fields null.
 
@@ -174,3 +174,11 @@ The fixed fictional trials in evals.stability use three repetitions of five prom
 Run `uv run python -m evals.strictness` offline. The labeled fixtures separately measure valid paraphrases and calculations rejected by the extractive contract, incorrect claims rejected, and explicit abstention. These probes do not estimate a population error rate. Comparison rows carry plan IDs from the cited chunks. Location checks use the treatment site, with a limited domestic and overseas vocabulary. Unknown cases can require clarification.
 
 Normal generation traces in .diagnostics store redacted output blocks, usage and stop reason. The allowlist preserves source wording, selected policy terms and percentages, while masking unrecognized content. This is lossy and assumes public fictional policy inputs. It is not a general PII detector. Only fixed fictional diagnostics store prompts. Keep the directory private and outside Git.
+
+### Structured numeric validation
+
+The validator pairs each answer with its citation before sorting comparison rows. It accepts full quotations and a limited set of whole-statement numeric forms for annual sum insured, daily room rent, road ambulance per hospitalisation and co-payment. Matching a number alone cannot validate an arbitrary sentence. Unknown wording, maternity conditions and exclusion exceptions still require complete quotes. The customer sees the cited wording and any locally calculated share.
+
+For example, with “What is the Setu Family co-pay on INR 10,000 admissible?” the backend derives 10% from Family §6 and renders INR 1,000.00. Calculations require a single explicit admissible INR amount. A billed amount alone cannot establish an admissible amount. The demo uses decimal arithmetic and half-up rounding to the nearest paise. This calculation is illustrative and does not adjudicate a claim.
+
+Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. Both paraphrases and both calculations now pass, compared with four false rejections under exact quotation matching. Both incorrect examples remain rejected. The exact quotation and explicit model abstention retain their original outcomes. The two previously redacted live co-pay responses cannot be assessed from these probes.

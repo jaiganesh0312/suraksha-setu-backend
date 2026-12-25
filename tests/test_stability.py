@@ -73,7 +73,7 @@ def test_strictness_metrics():
     from evals.strictness import measure
 
     counts = measure()
-    assert counts["paraphrase", "false_rejection"] == 2
-    assert counts["calculation", "false_rejection"] == 2
+    assert counts["paraphrase", "answered"] == 2
+    assert counts["calculation", "answered"] == 2
     assert counts["incorrect", "validator_rejected"] == 2
     assert counts["abstention", "model_abstained"] == 1

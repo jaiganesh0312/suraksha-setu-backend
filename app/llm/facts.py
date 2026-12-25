@@ -1,0 +1,113 @@
+"""Conservative numeric facts for the current fictional policy wording.
+
+Parse whole statements, never isolated numbers embedded in arbitrary prose.
+Unknown source templates require an exact quote.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+
+from app.rag.chunk import PolicyChunk
+
+NUMBER = r"(?:[0-9]{1,3}(?:,[0-9]{3}){1,3}|[0-9]{1,2}(?:,[0-9]{2}){1,3},[0-9]{3}|[0-9]{1,12})(?:\.[0-9]{1,2})?"
+MONEY = rf"(?:inr\s*|₹\s*)({NUMBER})"
+WORDS = {"ten": 10, "twenty": 20, "thirty": 30}
+RATE = r"([0-9]{1,3}|ten|twenty|thirty)\s*(?:%|percent|per cent)"
+COPAY = r"co[- ]?pay(?:ment)?"
+# Section, units and rate period must agree. Compound conditions stay verbatim.
+LIMITS = {
+    "3": (
+        rf"the sum insured is {MONEY} per policy year",
+        rf"(?:(?:annual )?sum insured(?: is|:)? )?{MONEY} (?:per policy year|annually)",
+    ),
+    "4.1": (
+        rf"room rent is covered up to: {MONEY} per day",
+        rf"(?:(?:room rent|room cap)(?: is|:)? )?(?:up to )?{MONEY}\s*(?:per day|/day|a day)",
+    ),
+    "4.3": (
+        rf"road ambulance is covered up to {MONEY} per hospitalisation",
+        rf"(?:road ambulance(?: limit)?(?: is|:)? )?(?:up to )?{MONEY} per hospitali[sz]ation",
+    ),
+}
+
+
+def normalize(text):
+    return " ".join(text.casefold().split()).removesuffix(".")
+
+
+def amount(number):
+    return Decimal(number.replace(",", ""))
+
+
+def admissible_base(question):
+    """One unambiguous INR amount explicitly identified as admissible."""
+    q = normalize(question).rstrip("?")
+    if not re.search(rf"\b{COPAY}\b", q) or len(re.findall(r"[0-9][0-9,.]*", q)) != 1:
+        return None
+    match = re.search(
+        rf"\b(?:on|for|of) (?:an? )?{MONEY} admissible(?: claim| amount| bill)?$", q
+    )
+    if not match:
+        match = re.search(
+            rf"\b(?:on|for|of) (?:an? )?admissible (?:claim|amount|bill)(?: of)? {MONEY}$",
+            q,
+        )
+    return amount(match[1]) if match else None
+
+
+@dataclass(frozen=True)
+class Copay:
+    rate: int
+    base: Decimal | None
+
+    @property
+    def share(self):
+        if self.base is None:
+            return None
+        return (self.base * self.rate / 100).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        )
+
+    def matches(self, text):
+        if self.base is not None:
+            value = re.fullmatch(rf"(?:you pay |your share is )?{MONEY}", text)
+            if value:
+                return amount(value[1]) == self.share
+        for template in (
+            rf"you pay {RATE} of (?:each|every|the) admissible claim",
+            rf"(?:the )?{COPAY}(?: is|:)? {RATE}(?: per admissible claim)?",
+            rf"(?:a )?{COPAY} of {RATE} applies to (?:each|every) admissible claim",
+            rf"{RATE}(?: {COPAY}| per admissible claim)?",
+        ):
+            match = re.fullmatch(template, text)
+            if match:
+                return int(WORDS.get(match[1], match[1])) == self.rate
+        return False
+
+
+def verified_text(question: str, chunk: PolicyChunk, candidate: str) -> str | None:
+    """Return trusted wording and any computed share, never model-generated prose."""
+    exact = " ".join(candidate.split()) == " ".join(chunk.text.split())
+    source = normalize(chunk.text)
+    text = normalize(candidate).removeprefix(chunk.plan_name.casefold() + ": ")
+    if chunk.section == "6":
+        rate = re.fullmatch(
+            r"a co-payment of ([0-9]{1,3})% applies to every admissible claim", source
+        )
+        if rate and int(rate[1]) <= 100:
+            fact = Copay(int(rate[1]), admissible_base(question))
+            if not exact and not fact.matches(text):
+                return None
+            if fact.base is not None:
+                return f"{chunk.text} On INR {fact.base:,.2f} admissible, your {fact.rate}% share is INR {fact.share:,.2f}."
+            return chunk.text
+    if exact:
+        return chunk.text
+    if chunk.section in LIMITS:
+        original, paraphrase = LIMITS[chunk.section]
+        actual = re.fullmatch(original, source)
+        proposed = re.fullmatch(paraphrase, text) or re.fullmatch(original, text)
+        if actual and proposed and amount(actual[1]) == amount(proposed[1]):
+            return chunk.text
+    return None
