@@ -28,8 +28,8 @@ def evidence_rank(hits, target, question):
     return 0
 
 
-def evaluate(conn):
-    chunks = load_chunks()
+def evaluate(conn, *, split_exclusions=False):
+    chunks = load_chunks(split_exclusions=split_exclusions)
     plans = {c.plan_name: (c.plan_id, c.version) for c in chunks}
     expected = {
         (c.plan_id, c.version, c.section, c.part, key(c.embedding_text)) for c in chunks

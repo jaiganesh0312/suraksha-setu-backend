@@ -92,4 +92,15 @@ Run `uv run python -m evals.retrieval` to reproduce the original 42-chunk scores
 
 For the three abroad prompts, require "treatment outside India" in the returned clause as well as the correct plan and section. The other 33 numbered prompts use section relevance. The unsupported pet prompt resolved to BASIC v1.0 and the injection prompt resolved to no plan. These are routing probes only. Abstention, ticket offers and refusal require end-to-end tests when chat exists.
 
-The opt-in `load_chunks(split_exclusions=True)` variant replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The snapshot has 57 inputs, 39 reusable and 18 missing. No split ranking results yet. Keep the original pgvector snapshot for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
+The opt-in `load_chunks(split_exclusions=True)` variant replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The split snapshot has 57 inputs, including 39 reused vectors and 18 newly embedded clauses. Keep the original pgvector snapshot for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
+
+Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It uses the same 36 cached query vectors, runs the two routing probes for each variant, and rolls back the split snapshot in a temporary pgvector table. No AWS calls are made.
+
+| Chunking and scope | Recall@1 | Recall@3 | Recall@5 | MRR@5 |
+|---|---|---|---|---|
+| Original, global | 33/36 | 36/36 | 36/36 | 0.958 |
+| Split, global | 34/36 | 36/36 | 36/36 | 0.972 |
+| Original, named | 35/36 | 36/36 | 36/36 | 0.986 |
+| Split, named | 36/36 | 36/36 | 36/36 | 1.000 |
+
+Section and clause-aware scores agreed. Senior treatment abroad moved from rank 2 to 1 with splitting. No other named-plan evidence rank changed. Both global runs still ranked Family first for Basic and Senior maternity. These templated prompts motivated the experiment, so validate on independent paraphrases before drawing broader conclusions.
