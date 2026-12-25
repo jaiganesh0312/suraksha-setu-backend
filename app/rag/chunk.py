@@ -1,9 +1,12 @@
 """Split the generated policy Markdown without separating clauses from exceptions."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+from .split import SplitConfig
+
+DEFAULT_CONFIG = SplitConfig()
 POLICIES = Path(__file__).resolve().parents[2] / "data" / "policies"
 HEADER = re.compile(r"Plan code: (\w+) \| Version: (\d+(?:\.\d+)*)")
 HEADING = re.compile(r"(##|###) (\d+(?:\.\d+)?)\.? +(.+)")
@@ -18,6 +21,16 @@ class PolicyChunk:
     heading: str
     text: str
     source: str
+    part: int = 1
+    start: int = 0
+
+    @property
+    def related_sections(self) -> tuple[str, ...]:
+        if self.section == "4.1":
+            return ("3", "5", "6", "7")
+        if self.section in {"4.2", "4.3", "4.4", "4.5"}:
+            return ("5", "6", "7")
+        return ()
 
     @property
     def citation(self) -> str:
@@ -28,7 +41,9 @@ class PolicyChunk:
         return f"{self.plan_id} | {self.citation} | {self.heading}\n{self.text}"
 
 
-def chunk_policy(path: Path) -> list[PolicyChunk]:
+def chunk_policy(
+    path: Path, *, config: SplitConfig | None = DEFAULT_CONFIG
+) -> list[PolicyChunk]:
     lines = path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 2 or not lines[0].startswith("# "):
         raise ValueError(f"{path}: missing policy title")
@@ -72,14 +87,39 @@ def chunk_policy(path: Path) -> list[PolicyChunk]:
     flush()
     if not chunks:
         raise ValueError(f"{path}: no policy clauses")
-    return chunks
+    if config is None:
+        return chunks
+    parts = []
+    for chunk in chunks:
+        prefix = replace(chunk, text="").embedding_text
+        spans = config.spans(chunk.text, prefix)
+        for index, (start, end) in enumerate(spans, 1):
+            parts.append(
+                replace(chunk, text=chunk.text[start:end], part=index, start=start)
+            )
+    return parts
 
 
-def load_chunks(directory: Path = POLICIES) -> list[PolicyChunk]:
+def expand_context(
+    hits: list[PolicyChunk], corpus: list[PolicyChunk]
+) -> list[PolicyChunk]:
+    """Append supporting sections after scoring the original ranked hits."""
+    wanted = {
+        (hit.plan_id, hit.version, section)
+        for hit in hits
+        for section in hit.related_sections
+    }
+    extra = [c for c in corpus if (c.plan_id, c.version, c.section) in wanted]
+    return list(dict.fromkeys(hits + extra))
+
+
+def load_chunks(
+    directory: Path = POLICIES, *, config: SplitConfig | None = DEFAULT_CONFIG
+) -> list[PolicyChunk]:
     paths = sorted(directory.glob("*.md"))
     if not paths:
         raise ValueError(f"No policy files in {directory}")
-    return [chunk for path in paths for chunk in chunk_policy(path)]
+    return [chunk for path in paths for chunk in chunk_policy(path, config=config)]
 
 
 if __name__ == "__main__":

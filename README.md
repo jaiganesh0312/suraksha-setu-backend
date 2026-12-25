@@ -30,3 +30,11 @@ diff -qr data "$scratch/data"
 ```
 
 Customer, policy, payment and claim rows can differ from the original snapshot after eligibility changes. Review differences before replacing any fixtures.
+
+## Splitting long clauses
+
+Use `load_chunks()` for the default 400 estimated tokens per embedding input, including the metadata prefix. Oversized sections overlap by 50 estimated body tokens. Cuts prefer paragraph breaks, then sentence endings, whitespace and finally local token boundaries. The local regex counts short alphanumeric groups, spaces and individual symbols. Verify limits against the chosen provider before embedding.
+
+Use `load_chunks(config=None)` for the original heading-only baseline or pass `SplitConfig(max_tokens=300, overlap=30)` from app.rag.split to experiment. Each part has a one-based part number and a zero-based character offset within the stripped section body. Index by plan, version, section and part.
+
+Filter primary retrieval by plan and version when known. Score the original top five before calling `expand_context(hits, corpus)`. This helper adds waiting periods, co-payment and exclusions for benefit questions, plus sum insured for room rent, from the matching plan and version only. The mapping assumes the supplied policy layout.
