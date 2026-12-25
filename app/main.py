@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from app.api.auth import router as customer_router
 from app.api.chat import router
 
 app = FastAPI(
@@ -27,3 +28,14 @@ async def invalid_input(request, exc):
         content={"detail": "Invalid request. Check the required fields and length."},
         headers={"Cache-Control": "no-store"},
     )
+
+
+@app.middleware("http")
+async def private_responses(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(("/auth/", "/me/")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+app.include_router(customer_router)

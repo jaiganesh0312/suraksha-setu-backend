@@ -1,0 +1,141 @@
+"""Local demo login. The mock inbox is only accessible via the database CLI."""
+
+import hashlib
+import secrets
+from typing import Annotated
+from uuid import uuid4
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.db.customers import claims_for, policies_for
+from app.db.policies import connect
+
+
+class AuthSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    mock_auth_enabled: bool = False
+
+
+class Phone(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    phone: str = Field(pattern=r"^000[0-9]{7}$", max_length=10)
+
+
+class Verification(Phone):
+    code: str = Field(pattern=r"^[0-9]{6}$", max_length=6)
+
+
+def demo_only(request: Request):
+    if not AuthSettings().mock_auth_enabled:
+        raise HTTPException(404, "Demo login is disabled.")
+    if request.query_params:
+        raise HTTPException(422, "Query parameters are not accepted.")
+
+
+router = APIRouter(dependencies=[Depends(demo_only)])
+bearer = HTTPBearer(auto_error=False)
+
+
+def database():
+    try:
+        with connect() as conn:
+            yield conn
+    except psycopg.Error:
+        raise HTTPException(503, "Customer service unavailable.") from None
+
+
+DB = Annotated[psycopg.Connection, Depends(database, scope="function")]
+
+
+@router.post("/auth/otp", status_code=202)
+def issue(body: Phone, conn: DB):
+    conn.execute(
+        "DELETE FROM mock_inbox WHERE issued_at <= clock_timestamp() - interval '5 minutes'"
+    )
+    conn.execute("DELETE FROM customer_sessions WHERE expires_at <= clock_timestamp()")
+    code = f"{secrets.randbelow(1000000):06d}"
+    row = conn.execute(
+        """
+        INSERT INTO mock_inbox (phone,code,attempts) VALUES (%s,%s,5)
+        ON CONFLICT (phone) DO UPDATE SET code=excluded.code, attempts=5,
+            issued_at=clock_timestamp()
+        WHERE mock_inbox.issued_at <= clock_timestamp() - interval '60 seconds'
+        RETURNING phone
+    """,
+        (body.phone, code),
+    ).fetchone()
+    if not row:
+        raise HTTPException(429, "Wait before requesting another code.")
+    return {"expires_in": 300}
+
+
+def digest(token):
+    return hashlib.sha256(token.encode()).digest()
+
+
+@router.post("/auth/verify")
+def verify(body: Verification, conn: DB, response: Response):
+    # Lock the challenge until consumption and session creation commit together.
+    row = conn.execute(
+        """
+        SELECT code FROM mock_inbox WHERE phone=%s AND attempts>0
+          AND issued_at > clock_timestamp() - interval '5 minutes' FOR UPDATE
+    """,
+        (body.phone,),
+    ).fetchone()
+    if not row or not secrets.compare_digest(row[0], body.code):
+        if row:
+            conn.execute(
+                "UPDATE mock_inbox SET attempts=attempts-1 WHERE phone=%s",
+                (body.phone,),
+            )
+        # Returning normally commits the failed attempt.
+        response.status_code = 401
+        return {"detail": "Invalid or expired code."}
+    conn.execute(
+        "UPDATE mock_inbox SET attempts=0, code='' WHERE phone=%s", (body.phone,)
+    )
+    conn.execute(
+        """INSERT INTO customers (id,phone) VALUES (%s,%s)
+        ON CONFLICT (phone) DO NOTHING""",
+        (str(uuid4()), body.phone),
+    )
+    token = secrets.token_urlsafe(32)
+    conn.execute(
+        """INSERT INTO customer_sessions (digest,customer_id,expires_at)
+        SELECT %s,id,clock_timestamp()+interval '1 hour' FROM customers WHERE phone=%s""",
+        (digest(token), body.phone),
+    )
+    return {"access_token": token, "token_type": "bearer", "expires_in": 3600}
+
+
+def owner(
+    conn: DB,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    if credentials:
+        row = conn.execute(
+            """SELECT customer_id FROM customer_sessions
+            WHERE digest=%s AND expires_at>clock_timestamp()""",
+            (digest(credentials.credentials),),
+        ).fetchone()
+        if row:
+            return row[0]
+    raise HTTPException(401, "Sign in again.", headers={"WWW-Authenticate": "Bearer"})
+
+
+Owner = Annotated[str, Depends(owner)]
+
+
+@router.get("/me/policy")
+def my_policy(conn: DB, customer: Owner):
+    return {"policies": policies_for(conn, customer)}
+
+
+@router.get("/me/claims")
+def my_claims(conn: DB, customer: Owner):
+    return {"claims": claims_for(conn, customer)}

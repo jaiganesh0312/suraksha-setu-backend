@@ -1,6 +1,6 @@
 # SurakshaSetu backend
 
-FastAPI public policy Q&A and policy ingestion for a fictional health insurance copilot.
+FastAPI public policy Q&A, policy ingestion and mock customer accounts for a fictional health insurance copilot.
 From the repository root, use Python 3.12+ and uv.
 
 ```sh
@@ -11,6 +11,24 @@ uv run fastapi dev app/main.py
 ```
 
 GET /health returns `{"status":"ok"}`. Chunking and tests run offline once dependencies are installed.
+
+## Local mock login and customer records
+
+Use a private localhost PostgreSQL instance with fictional data only. Run
+`uv run python -m app.db.customers seed` to create the tables and load missing IDs.
+Existing snapshot rows and policy vectors stay unchanged. The script uses the same
+connection as policy ingestion. Export SURAKSHA_DATABASE_URL in the shell to override it.
+
+Set `MOCK_AUTH_ENABLED=true` in the backend .env and restart FastAPI on localhost.
+The four routes below are disabled by default. Try them at `/docs`.
+
+1. Send `POST /auth/otp` with `{"phone":"0000000004"}`. Only ten-digit fictional numbers beginning with 000 are accepted.
+2. Run `uv run python -m app.db.customers inbox` privately and enter that number. This simulates SMS delivery. Anyone with database access can read the mock codes. Never enable this mode on a shared deployment.
+3. Send `POST /auth/verify` with the same phone and a six-digit string in `code`. A code works once, expires in five minutes and allows five guesses. Resends have a 60-second cooldown. A new number creates a phone-only account after verification.
+4. Use the returned access token in Swagger's Authorize dialog or send `Authorization: Bearer <token>`. Sessions last one hour. PostgreSQL stores a digest of each token.
+5. Call `GET /me/policy` and `GET /me/claims` without parameters. The example customer owns POL0004 and CLM0001. An account with no records gets empty lists. Database errors return 503. Responses use `Cache-Control: no-store`.
+
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Chat remains public and cannot read customer records. No AWS calls are needed for the customer endpoints.
 
 ## Public policy chat
 
@@ -33,7 +51,7 @@ LLM_MODEL_ID=apac.amazon.nova-lite-v1:0
 
 A named question such as "Compare Family and Senior co-pay" can incur a Comprehend detection call, a Titan embedding and a generation call. A configured fallback may add one generation call. Chat does not reuse the evaluation cache. Local checks mask common identifiers before Comprehend receives the remaining text. Detection errors stop the request. Only masked questions go to embedding and generation. The APAC profile can process requests across regions.
 
-Use fictional data on localhost only. Input rules and PII detection are imperfect. There is no login, personal data access, rate limiting or per-user spending cap here. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
+Use fictional data on localhost only. Input rules and PII detection are imperfect. Public chat has no login requirement, personal data access, rate limiting or per-user spending cap. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
 
 ## Policy ingestion
 
