@@ -216,6 +216,24 @@
     "section": "2"
   },
   {
+    "question": "Does Setu Basic support monthly premium payments?",
+    "answer": "Yes, without additional charges.",
+    "plan_id": "BASIC",
+    "section": "11"
+  },
+  {
+    "question": "I want to buy Setu Family. Can I pay in installments?",
+    "answer": "Yes, monthly, quarterly or half-yearly.",
+    "plan_id": "FAMILY",
+    "section": "11"
+  },
+  {
+    "question": "What is the grace period for a missed quarterly installment on Setu Senior?",
+    "answer": "30 days",
+    "plan_id": "SENIOR",
+    "section": "11"
+  },
+  {
     "question": "Does Setu Basic cover pet treatment?",
     "answer": "Not stated in the policy: say so and offer a human",
     "plan_id": "BASIC",

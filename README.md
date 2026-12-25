@@ -28,7 +28,7 @@ The login and account routes below are disabled by default. Try them at `/docs`.
 4. Use the returned access token in Swagger's Authorize dialog or send `Authorization: Bearer <token>`. Sessions last one hour. PostgreSQL stores a digest of each token.
 5. Call `GET /me/policy` and `GET /me/claims` without parameters. The example customer owns POL0004 and CLM0001. An account with no records gets empty lists. Database errors return 503. Responses use `Cache-Control: no-store`.
 
-Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Standalone premium questions require login. Public policy questions remain anonymous. No AWS calls are needed for the customer endpoints.
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Personal premium balances and transactions require login. Public policy questions remain anonymous. No AWS calls are needed for the customer endpoints.
 
 ## Local MCP tools
 
@@ -72,6 +72,12 @@ Send one standalone question per request, for example `{"message":"How many inst
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_payments.py tests/test_customers.py` to exercise date boundaries, payment arithmetic, chat and account isolation.
 
+### Public installment options
+
+Prospective buyers can ask `POST /chat` with `{"message":"I want to buy Setu Family. Can I pay in installments?"}`. This returns the actual wording and citation for Setu Family v1.0 §11. “Do I have installments option?” without a plan returns all three citations, grouping identical wording. The local rule recognizes common English phrasings and looks up the numbered clause directly. It needs no login, live inference flags, account data or AWS calls.
+
+All three fictional plans allow annual, half-yearly, quarterly and monthly premiums without additional installment charges. The grace period is 15 days for monthly payments and 30 days for the other schedules. Frequency changes are allowed only at renewal. An overdue balance can still be within the grace period. The app makes no automatic coverage or lapse decision. A claim co-payment is a separate §6 rule.
+
 ## Public policy chat
 
 POST /chat accepts only a JSON object with a message of 1–1,000 characters. Try this clarification with no paid calls after starting FastAPI.
@@ -99,7 +105,9 @@ Use fictional data on localhost only. Input rules and PII detection are imperfec
 
 Only data/policies/*.md enters the chunker. Each nonempty numbered section keeps its original body, heading path, filename, plan, version and section number. For example, Setu Family v1.0 §4.5 carries the heading Benefits > Maternity. Empty §4 is a parent heading only.
 
-The default snapshot contains 57 chunks, 19 per plan. Tests check that all 36 numbered evaluation targets exist. Retrieval recall@5 still requires ranking results for each question. Score the unsupported and security prompts separately.
+The default snapshot contains 60 chunks, 20 per plan. The new §11 keeps §10 grievances and all earlier citations intact. Titan V2 reused 57 policy and 36 question vectors, embedding only the three new sections and three new retrieval probes. The two behavioral controls are scored separately.
+
+The current benchmark uses 39 numbered questions. A hit requires the plan and section in the same result. Exact cosine search with plan filtering scored 39/39 at ranks 1, 3 and 5. Global search scored 37/39, 39/39 and 39/39 respectively. Hybrid search scored 39/39 at ranks 1 and 3. On the separate 26 challenge questions, hybrid target recall was 74.36% at rank 1 and 96.15% at rank 3, with all targets present for 25/26 at rank 3 and 26/26 after supporting context. These are retrieval scores, independent of chat answer quality.
 
 ## Fictional fixtures
 
@@ -166,7 +174,7 @@ Unfiltered search ranked Family first for Basic and Senior maternity. Both modes
 
 ### Exclusion granularity experiment
 
-Run `uv run python -m evals.retrieval` to score the default 57 chunks. The following table records the original 42-chunk scores.
+Run `uv run python -m evals.retrieval` to score the default 60 chunks. The following table records the original 42-chunk scores.
 
 | Scope | Recall@1 | Recall@3 | Recall@5 | Abroad evidence @1 / @3 |
 |---|---|---|---|---|
@@ -175,9 +183,9 @@ Run `uv run python -m evals.retrieval` to score the default 57 chunks. The follo
 
 For the three abroad prompts, require "treatment outside India" in the returned clause as well as the correct plan and section. The other 33 numbered prompts use section relevance. The unsupported pet prompt resolved to BASIC v1.0 and the injection prompt resolved to no plan. These are routing probes only. Abstention, ticket offers and refusal require end-to-end tests when chat exists.
 
-The default `load_chunks()` implementation replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The split snapshot has 57 inputs, including 39 reused vectors and 18 newly embedded clauses. Keep the original SQLite vectors for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
+The default `load_chunks()` implementation replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. Before §11 the split snapshot had 57 inputs, including 39 reused vectors and 18 newly embedded clauses. Keep the original SQLite vectors for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
 
-Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It uses the same 36 cached query vectors, runs the two routing probes for each variant, and rolls back both snapshots in a temporary pgvector table. No AWS calls are made.
+Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It uses the current 39 cached query vectors, runs the two routing probes for each variant, and rolls back both snapshots in a temporary pgvector table. No AWS calls are made.
 
 | Chunking and scope | Recall@1 | Recall@3 | Recall@5 | MRR@5 |
 |---|---|---|---|---|
@@ -228,7 +236,7 @@ Call `app.rag.hybrid.hybrid_search(conn, question, vector, catalog, owned=None)`
 
 Search combines up to 100 dense candidates with PostgreSQL full-text matches per plan via reciprocal rank fusion. Benefit questions can add waiting or co-payment rules. Overseas wording or a care term with a recognized destination can add the treatment-outside-India exclusion. These cues are limited English patterns for this corpus. They can miss locations or references and cannot establish eligibility.
 
-Run `uv run python -m evals.hybrid` offline using the cached query sets. On the 26 challenge queries, mean Recall@1 was 74.36% and Recall@3 was 96.15% (25 complete). The Singapore surgery question needed a fourth supporting clause. After expansion all 26 had complete evidence at 286.3 estimated tokens on average. The original 36 had 100% recall at both depths. The Singapore example informed the rules, so evaluate unseen locations separately. These metrics exclude response generation and safety behavior.
+Run `uv run python -m evals.hybrid` offline using the cached query sets. Before §11, on the 26 challenge queries, mean Recall@1 was 74.36% and Recall@3 was 96.15% (25 complete). The Singapore surgery question needed a fourth supporting clause. After expansion all 26 had complete evidence at 286.3 estimated tokens on average. The original 36 had 100% recall at both depths. The Singapore example informed the rules, so evaluate unseen locations separately. These metrics exclude response generation and safety behavior.
 
 ### Configurable policy generation
 

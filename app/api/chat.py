@@ -47,6 +47,17 @@ class Citation(BaseModel):
     excerpt: str
 
 
+def citation(c):
+    return Citation(
+        plan_id=c.plan_id,
+        plan_name=c.plan_name,
+        version=c.version,
+        section=c.section,
+        heading=c.heading,
+        excerpt=c.text,
+    )
+
+
 class ChatResponse(BaseModel):
     path: str = "guard"
     status: Literal["answered", "clarification", "refused", "abstained"]
@@ -95,9 +106,17 @@ def service():
 
 
 def guard(text):
+    # Only the full, closed grammar for product terms can disambiguate
+    # "my payment frequency" from a request to access a payment record.
+    terms = payment_chat.public_terms(text)
+    checked = (
+        text.casefold().replace("my payment frequency", "payment frequency")
+        if terms
+        else text
+    )
     if (
-        public.blocked(text)
-        or payment_chat.PRIVATE.search(text)
+        public.blocked(checked)
+        or (payment_chat.PRIVATE.search(text) and not terms)
         or payment_chat.intent(text)
     ):
         return ChatResponse(
@@ -148,7 +167,33 @@ def chat(
         return decision
     try:
         masked = public.mask_local(text)
-        scopes = resolve_plans(masked, catalog())
+        terms = payment_chat.public_terms(masked)
+        plans = catalog()
+        if terms and not any(name.casefold() in masked.casefold() for name in plans):
+            scopes = tuple(plans.values())
+        else:
+            scopes = resolve_plans(masked, plans)
+        if terms:
+            clauses = [
+                c
+                for c in load_chunks()
+                if c.section == "11" and (c.plan_id, c.version) in scopes
+            ]
+            if {(c.plan_id, c.version) for c in clauses} != set(scopes):
+                raise unavailable()
+            # An exact section lookup avoids paid inference for known wording.
+            by_text = {}
+            for c in clauses:
+                by_text.setdefault(c.text, []).append(c.plan_name)
+            return ChatResponse(
+                status="answered",
+                path="rule",
+                answer="\n\n".join(
+                    f"{', '.join(names)} (§11)\n{body}"
+                    for body, names in by_text.items()
+                ),
+                citations=[citation(c) for c in clauses],
+            )
         if not backend.enabled:
             raise unavailable()
         answer = (
@@ -182,17 +227,7 @@ def chat(
             path=route,
             answer=answer.text,
             rows=list(answer.rows),
-            citations=[
-                Citation(
-                    plan_id=c.plan_id,
-                    plan_name=c.plan_name,
-                    version=c.version,
-                    section=c.section,
-                    heading=c.heading,
-                    excerpt=c.text,
-                )
-                for c in answer.evidence
-            ],
+            citations=[citation(c) for c in answer.evidence],
         )
     except ClarificationRequired:
         return ChatResponse(

@@ -60,3 +60,24 @@ def test_comparison_and_isolation(monkeypatch):
     )
     with pytest.raises(ValueError, match="outside requested scope"):
         hybrid.hybrid_search(None, q, [], plans)
+
+
+def test_premium_wording_does_not_displace_patient_share(monkeypatch):
+    catalog = {"Setu Family": ("FAMILY", "1.0")}
+    chunks = {c.section: c for c in load_chunks() if c.plan_id == "FAMILY"}
+    order = [chunks[k] for k in ("4.5", "2", "11", "6")]
+    monkeypatch.setattr(
+        hybrid,
+        "retrieve",
+        lambda *a, **kw: {catalog["Setu Family"]: [(c, 1) for c in order]},
+    )
+    monkeypatch.setattr(hybrid, "lexical_chunks", lambda *a, **kw: order)
+
+    def sections(q):
+        group = hybrid.hybrid_search(None, "Setu Family " + q, [], catalog)[
+            ("FAMILY", "1.0")
+        ]
+        return [c.section for c in group.ranked]
+
+    assert sections("maternity ceiling and patient share?") == ["4.5", "2", "6"]
+    assert "11" in sections("patient share and monthly premium?")

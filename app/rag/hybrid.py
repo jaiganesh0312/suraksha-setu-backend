@@ -95,6 +95,18 @@ def hybrid_search(conn, question, vector, catalog, *, owned=None, limit=3):
         if any((c.plan_id, c.version) != scope for c in words):
             raise ValueError("Lexical result outside requested scope")
         ranked = fuse([c for c, _ in hits], words)
+        # A patient share is a claim co-payment. Do not let "payment" alone
+        # promote premium schedules over claim clauses in a single-topic query.
+        if re.search(
+            r"\b(?:patient share|my share|out of pocket|co[- ]?pay\w*)\b",
+            question,
+            re.IGNORECASE,
+        ) and not re.search(
+            r"\b(?:premiums?|install?ments?|monthly|quarterly|grace period|renewal)\b",
+            question,
+            re.IGNORECASE,
+        ):
+            ranked.sort(key=lambda c: c.section == "11")
         primary = tuple(ranked[:limit])
         groups[scope] = Evidence(primary, support(question, primary, ranked))
     return groups

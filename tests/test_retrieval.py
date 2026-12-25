@@ -23,7 +23,7 @@ def test_resolver_reads_question_only():
 
 def test_only_numbered_cases():
     questions = cases()
-    assert len(questions) == 36
+    assert len(questions) == 39
     assert all(q["section"] not in ("security", "none") for q in questions)
 
 
@@ -60,8 +60,8 @@ def test_split_exclusions():
 
     baseline = load_chunks(split_exclusions=False)
     split = load_chunks()
-    assert len(split) == 57
-    assert len(set(split) & set(baseline)) == 39
+    assert len(split) == 60
+    assert len(set(split) & set(baseline)) == 42
     for c in baseline:
         if c.section != "7":
             continue

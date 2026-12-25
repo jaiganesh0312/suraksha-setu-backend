@@ -9,11 +9,11 @@ from app.rag.chunk import POLICIES, chunk_policy, load_chunks
 def test_policy_corpus():
     chunks = load_chunks()
     assert Counter(c.plan_id for c in chunks) == {
-        "BASIC": 19,
-        "FAMILY": 19,
-        "SENIOR": 19,
+        "BASIC": 20,
+        "FAMILY": 20,
+        "SENIOR": 20,
     }
-    assert len({(c.plan_id, c.version, c.section) for c in chunks}) == 42
+    assert len({(c.plan_id, c.version, c.section) for c in chunks}) == 45
     for c in chunks:
         assert c.source == f"{c.plan_id}.md"
         assert c.section != "4"
@@ -35,7 +35,7 @@ def test_eval_targets_exist():
     keys = {(c.plan_id, c.section) for c in load_chunks()}
     rows = json.loads((POLICIES.parent / "eval_questions.json").read_text())
     targets = [q for q in rows if q["section"] not in {"none", "security"}]
-    assert len(targets) == 36
+    assert len(targets) == 39
     assert all((q["plan_id"], q["section"]) in keys for q in targets)
 
 

@@ -48,3 +48,8 @@ You may cancel within 30 days of purchase for a full refund if no claim has been
 
 ## 10. Grievances
 Raise a ticket. If it is not resolved in 15 days, it is escalated to a human officer.
+
+## 11. Premium payment and installments
+You can pay the annual premium in full or in monthly, quarterly or half-yearly installments. There is no additional charge for paying in installments.
+If you miss a premium payment, the grace period is 15 days for monthly payments and 30 days for quarterly, half-yearly or annual payments.
+You can change the payment frequency only at renewal.
