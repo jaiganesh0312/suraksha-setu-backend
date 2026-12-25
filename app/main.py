@@ -4,8 +4,10 @@ from fastapi.responses import JSONResponse
 
 from app.api.auth import router as customer_router
 from app.api.chat import router
+from app.mcp_server.server import lifespan, mcp_router
 
 app = FastAPI(
+    lifespan=lifespan,
     title="SurakshaSetu API",
     description="Health Insurance AI Copilot",
     version="0.1.0",
@@ -33,9 +35,11 @@ async def invalid_input(request, exc):
 @app.middleware("http")
 async def private_responses(request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith(("/auth/", "/me/")):
+    if request.url.path.startswith(("/auth/", "/me/", "/mcp")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
 app.include_router(customer_router)
+
+app.include_router(mcp_router)

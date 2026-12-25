@@ -30,6 +30,22 @@ The four routes below are disabled by default. Try them at `/docs`.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Chat remains public and cannot read customer records. No AWS calls are needed for the customer endpoints.
 
+## Local MCP tools
+
+Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add the ticket table to an existing local database. Enable local mock login as above. FastAPI hosts the stateless Streamable HTTP endpoint at `http://127.0.0.1:8000/mcp`. Use a trusted local MCP client and pass the same bearer token on every POST, including initialization and discovery. Keep tokens outside tool arguments, prompts and logs.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `get_policy` | `{}` | Signed-in customer's policies |
+| `get_claim_status` | `{}` or `{"claim_id":"CLM0001"}` | Current claim rows joined through owned policies |
+| `create_ticket` | `{"topic":"claim"}` | Open ticket for this customer and topic |
+
+Allowed topics are `policy`, `claim` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
+
+The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Public chat does not yet invoke MCP. The support admin page is still planned.
+
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py -k mcp` for the local protocol, isolation and ticket tests.
+
 ## Public policy chat
 
 POST /chat accepts only a JSON object with a message of 1–1,000 characters. Try this clarification with no paid calls after starting FastAPI.

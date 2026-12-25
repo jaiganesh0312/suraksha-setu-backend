@@ -139,3 +139,99 @@ def test_code_limits_and_validation(client):
     conn.execute("UPDATE mock_inbox SET issued_at=now()-interval '6 minutes'")
     assert http.post("/auth/verify", json=other).status_code == 401
     assert http.post("/auth/otp", json={"phone": "9999999999"}).status_code == 422
+
+
+def rpc(http, headers, method, params):
+    response = http.post(
+        "/mcp",
+        headers={
+            **headers,
+            "Host": "localhost:8000",
+            "Accept": "application/json, text/event-stream",
+        },
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
+    )
+    assert response.headers["cache-control"] == "no-store"
+    assert response.status_code == 200, response.text
+    return response.json()["result"]
+
+
+def tool(http, headers, name, **arguments):
+    return rpc(http, headers, "tools/call", {"name": name, "arguments": arguments})
+
+
+def test_mcp_transport(client):
+    http, conn = client
+    assert http.post("/mcp").status_code == 401
+    headers = login(client, "0000000004")
+    init = rpc(
+        http,
+        headers,
+        "initialize",
+        {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        },
+    )
+    assert "tools" in init["capabilities"]
+    tools = rpc(http, headers, "tools/list", {})["tools"]
+    assert {item["name"] for item in tools} == {
+        "get_policy",
+        "get_claim_status",
+        "create_ticket",
+    }
+    for item in tools:
+        assert "customer_id" not in item["inputSchema"]["properties"]
+        result = tool(http, headers, item["name"], customer_id="CUST0007")
+        assert result["isError"] and "CUST0007" not in str(result)
+    assert tool(http, headers, "create_ticket", topic="claim", summary="private")[
+        "isError"
+    ]
+    assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (0,)
+    conn.execute("UPDATE customer_sessions SET expires_at=now()")
+    assert http.post("/mcp", headers=headers).status_code == 401
+
+
+def test_mcp_owner_and_live_claims(client):
+    http, conn = client
+    a = login(client, "0000000004")
+    b = login(client, "0000000007")
+    for headers, policy, claim, other in [
+        (a, "POL0004", "CLM0001", "CLM0002"),
+        (b, "POL0007", "CLM0002", "CLM0001"),
+    ]:
+        policies = tool(http, headers, "get_policy")["structuredContent"]["policies"]
+        assert [p["id"] for p in policies] == [policy]
+        claims = tool(http, headers, "get_claim_status")["structuredContent"]["claims"]
+        assert [c["id"] for c in claims] == [claim]
+        for unavailable in (other, "CLM9999"):
+            result = tool(http, headers, "get_claim_status", claim_id=unavailable)
+            assert result["structuredContent"] == {"claims": []}
+    conn.execute("UPDATE claims SET status='under_review' WHERE id='CLM0001'")
+    fresh = tool(http, a, "get_claim_status", claim_id="CLM0001")
+    assert fresh["structuredContent"]["claims"][0]["status"] == "under_review"
+    conn.execute("ALTER TABLE claims RENAME TO missing_claims")
+    failed = tool(http, a, "get_claim_status")
+    assert failed["isError"] and "missing_claims" not in str(failed)
+
+
+def test_mcp_ticket_retry_and_ownership(client):
+    http, conn = client
+    ids = []
+    for phone, owner in [("0000000004", "CUST0004"), ("0000000007", "CUST0007")]:
+        headers = login(client, phone)
+
+        def create(headers=headers):
+            return tool(http, headers, "create_ticket", topic="claim")[
+                "structuredContent"
+            ]["ticket"]
+
+        ticket = create()
+        assert ticket["status"] == "open" and create() == ticket
+        ids.append(ticket["id"])
+        assert conn.execute(
+            "SELECT customer_id FROM tickets WHERE id=%s", (ticket["id"],)
+        ).fetchone() == (owner,)
+    assert len(set(ids)) == 2
+    assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (2,)

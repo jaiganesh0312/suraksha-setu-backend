@@ -36,6 +36,13 @@ def seed(conn):
                 status text NOT NULL, note text
             );
             CREATE INDEX IF NOT EXISTS claims_policy ON claims(policy_id);
+            CREATE TABLE IF NOT EXISTS tickets (
+                id text PRIMARY KEY, customer_id text NOT NULL REFERENCES customers,
+                summary text NOT NULL, status text NOT NULL DEFAULT 'open',
+                created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS open_ticket_topic
+                ON tickets(customer_id, summary) WHERE status='open';
             CREATE TABLE IF NOT EXISTS mock_inbox (
                 phone text PRIMARY KEY, code text NOT NULL, attempts integer NOT NULL,
                 issued_at timestamptz NOT NULL DEFAULT clock_timestamp()
@@ -93,16 +100,32 @@ def policies_for(conn, owner):
         ).fetchall()
 
 
-def claims_for(conn, owner):
+def claims_for(conn, owner, claim_id=None):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
             SELECT c.id, c.policy_id, c.admitted_on, c.billed, c.approved, c.status, c.note
             FROM claims c JOIN policies p ON p.id=c.policy_id
-            WHERE p.customer_id=%s ORDER BY c.admitted_on DESC, c.id
+            WHERE p.customer_id=%s AND (%s::text IS NULL OR c.id=%s)
+            ORDER BY c.admitted_on DESC, c.id
         """,
-            (owner,),
+            (owner, claim_id, claim_id),
         ).fetchall()
+
+
+def open_ticket(conn, owner, summary):
+    from uuid import uuid4
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            """
+            INSERT INTO tickets (id,customer_id,summary) VALUES (%s,%s,%s)
+            ON CONFLICT (customer_id,summary) WHERE status='open'
+            DO UPDATE SET summary=excluded.summary
+            RETURNING id, summary, status, created_at
+        """,
+            (f"TKT{uuid4().int}", owner, summary),
+        ).fetchone()
 
 
 if __name__ == "__main__":
