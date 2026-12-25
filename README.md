@@ -16,7 +16,7 @@ GET /health returns `{"status":"ok"}`. Chunking and tests run offline once depen
 
 Only data/policies/*.md enters the chunker. Each nonempty numbered section keeps its original body, heading path, filename, plan, version and section number. For example, Setu Family v1.0 §4.5 carries the heading Benefits > Maternity. Empty §4 is a parent heading only.
 
-The snapshot contains 42 chunks. Tests check that all 36 numbered evaluation targets exist. Retrieval recall@5 still requires ranking results for each question. Score the unsupported and security prompts separately.
+The default snapshot contains 57 chunks, 19 per plan. Tests check that all 36 numbered evaluation targets exist. Retrieval recall@5 still requires ranking results for each question. Score the unsupported and security prompts separately.
 
 ## Fictional fixtures
 
@@ -35,7 +35,7 @@ Customer, policy, payment and claim rows can differ from the original snapshot a
 
 Use `load_chunks()` for the default 400 estimated tokens per embedding input, including the metadata prefix. Oversized sections overlap by 50 estimated body tokens. Cuts prefer paragraph breaks, then sentence endings, whitespace and finally local token boundaries. The local regex counts short alphanumeric groups, spaces and individual symbols. Verify limits against the chosen provider before embedding.
 
-Use `load_chunks(config=None)` for the original heading-only baseline or pass `SplitConfig(max_tokens=300, overlap=30)` from app.rag.split to experiment. Each part has a one-based part number and a zero-based character offset within the stripped section body. Index by plan, version, section and part.
+Use `load_chunks(config=None, split_exclusions=False)` for the original heading-only baseline or pass `SplitConfig(max_tokens=300, overlap=30)` from app.rag.split to experiment. Each part has a one-based part number and a zero-based character offset within the stripped section body. Index by plan, version, section and part.
 
 Filter primary retrieval by plan and version when known. Score the original top five before calling `expand_context(hits, corpus)`. This helper adds waiting periods, co-payment and exclusions for benefit questions, plus sum insured for room rent, from the matching plan and version only. The mapping assumes the supplied policy layout.
 
@@ -83,7 +83,7 @@ Unfiltered search ranked Family first for Basic and Senior maternity. Both modes
 
 ### Exclusion granularity experiment
 
-Run `uv run python -m evals.retrieval` to reproduce the original 42-chunk scores.
+Run `uv run python -m evals.retrieval` to score the default 57 chunks. The following table records the original 42-chunk scores.
 
 | Scope | Recall@1 | Recall@3 | Recall@5 | Abroad evidence @1 / @3 |
 |---|---|---|---|---|
@@ -92,9 +92,9 @@ Run `uv run python -m evals.retrieval` to reproduce the original 42-chunk scores
 
 For the three abroad prompts, require "treatment outside India" in the returned clause as well as the correct plan and section. The other 33 numbered prompts use section relevance. The unsupported pet prompt resolved to BASIC v1.0 and the injection prompt resolved to no plan. These are routing probes only. Abstention, ticket offers and refusal require end-to-end tests when chat exists.
 
-The opt-in `load_chunks(split_exclusions=True)` variant replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The split snapshot has 57 inputs, including 39 reused vectors and 18 newly embedded clauses. Keep the original pgvector snapshot for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
+The default `load_chunks()` implementation replaces each §7 list with six bullets. Internal clause IDs follow list order and citations retain §7. The split snapshot has 57 inputs, including 39 reused vectors and 18 newly embedded clauses. Keep the original SQLite vectors for comparison. Personal requests require a caller-supplied verified policy/version. The resolver does not authenticate users.
 
-Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It uses the same 36 cached query vectors, runs the two routing probes for each variant, and rolls back the split snapshot in a temporary pgvector table. No AWS calls are made.
+Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It uses the same 36 cached query vectors, runs the two routing probes for each variant, and rolls back both snapshots in a temporary pgvector table. No AWS calls are made.
 
 | Chunking and scope | Recall@1 | Recall@3 | Recall@5 | MRR@5 |
 |---|---|---|---|---|
@@ -104,3 +104,9 @@ Run `uv run python -m evals.compare_exclusions` with both vector sets cached. It
 | Split, named | 36/36 | 36/36 | 36/36 | 1.000 |
 
 Section and clause-aware scores agreed. Senior treatment abroad moved from rank 2 to 1 with splitting. No other named-plan evidence rank changed. Both global runs still ranked Family first for Basic and Senior maternity. These templated prompts motivated the experiment, so validate on independent paraphrases before drawing broader conclusions.
+
+### Challenge set
+
+Keep data/eval_hard.json separate from the 38 original prompts. Its 26 retrieval cases include typos, indirect wording, exclusions, comparisons and questions requiring more than one clause. Each target uses PLAN:section or PLAN:clause_id. For example, SENIOR:7.5 requires the overseas exclusion, cited publicly as §7. Pass only the question to retrieval. For multi-target questions, measure the fraction of required targets found in the first k hits per requested plan and separately count questions with all targets found.
+
+Three cases require clarification, three require abstention with a ticket offer and four require refusal. Evaluate these actions separately from retrieval. The offline tests check labels and routing only. Neither the default query embedding command nor the baseline evaluator includes this set.

@@ -8,12 +8,13 @@ from evals.retrieval import evaluate, evidence_rank, report
 def compare(conn):
     with conn.transaction(force_rollback=True):
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-        print("Original")
-        original = evaluate(conn)
-        report(original)
         conn.execute(
             "CREATE TEMP TABLE chunks (LIKE public.chunks INCLUDING ALL) ON COMMIT DROP"
         )
+        print("Original")
+        load_snapshot(conn, cached_rows(load_chunks(split_exclusions=False)))
+        original = evaluate(conn, split_exclusions=False)
+        report(original)
         load_snapshot(conn, cached_rows(load_chunks(split_exclusions=True)))
         print("Split exclusions")
         split = evaluate(conn, split_exclusions=True)

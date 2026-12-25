@@ -53,6 +53,7 @@ def load_snapshot(conn, rows):
                 PRIMARY KEY (plan_id, version, section, part)
             )
         """)
+        cur.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS clause_id text")
         cur.executemany(
             "DELETE FROM chunks WHERE plan_id=%s AND version=%s",
             sorted({(c.plan_id, c.version) for c, _, _ in rows}),
@@ -60,8 +61,8 @@ def load_snapshot(conn, rows):
         cur.executemany(
             """
             INSERT INTO chunks (plan_id,version,section,part,plan_name,heading,body,
-                source,start_offset,model,cache_key,embedding)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector)
+                source,start_offset,clause_id,model,cache_key,embedding)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector)
         """,
             [
                 (
@@ -74,6 +75,7 @@ def load_snapshot(conn, rows):
                     c.text,
                     c.source,
                     c.start,
+                    c.clause_id,
                     MODEL,
                     digest,
                     json.dumps(vector),
@@ -88,7 +90,7 @@ def search(conn, vector, *, plan_id: str, version: str, limit: int = 5):
         raise ValueError("Supply a plan, version and limit from 1 to 100")
     results = conn.execute(
         """
-        SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,
+        SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,clause_id,
                embedding <=> %s::vector AS distance
         FROM chunks WHERE plan_id=%s AND version=%s AND model=%s
         ORDER BY distance, section, part LIMIT %s

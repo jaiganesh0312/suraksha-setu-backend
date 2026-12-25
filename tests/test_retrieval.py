@@ -58,8 +58,8 @@ def test_dental_is_not_abroad_evidence():
 def test_split_exclusions():
     from app.rag.chunk import load_chunks
 
-    baseline = load_chunks()
-    split = load_chunks(split_exclusions=True)
+    baseline = load_chunks(split_exclusions=False)
+    split = load_chunks()
     assert len(split) == 57
     assert len(set(split) & set(baseline)) == 39
     for c in baseline:

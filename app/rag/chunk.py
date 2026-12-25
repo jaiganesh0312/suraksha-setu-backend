@@ -61,7 +61,7 @@ def chunk_policy(
     path: Path,
     *,
     config: SplitConfig | None = DEFAULT_CONFIG,
-    split_exclusions: bool = False,
+    split_exclusions: bool = True,
 ) -> list[PolicyChunk]:
     lines = path.read_text(encoding="utf-8").splitlines()
     if len(lines) < 2 or not lines[0].startswith("# "):
@@ -149,7 +149,7 @@ def load_chunks(
     directory: Path = POLICIES,
     *,
     config: SplitConfig | None = DEFAULT_CONFIG,
-    split_exclusions: bool = False,
+    split_exclusions: bool = True,
 ) -> list[PolicyChunk]:
     paths = sorted(directory.glob("*.md"))
     if not paths:

@@ -9,9 +9,9 @@ from app.rag.chunk import POLICIES, chunk_policy, load_chunks
 def test_policy_corpus():
     chunks = load_chunks()
     assert Counter(c.plan_id for c in chunks) == {
-        "BASIC": 14,
-        "FAMILY": 14,
-        "SENIOR": 14,
+        "BASIC": 19,
+        "FAMILY": 19,
+        "SENIOR": 19,
     }
     assert len({(c.plan_id, c.version, c.section) for c in chunks}) == 42
     for c in chunks:
@@ -19,8 +19,9 @@ def test_policy_corpus():
         assert c.section != "4"
         assert c.text in (POLICIES / c.source).read_text()
         if c.section == "7":
-            assert c.text.count("- ") == 6
-            assert "unless needed after an accident" in c.text
+            assert c.clause_id == f"7.{c.part}"
+            if c.part in (1, 2):
+                assert "unless needed after an accident" in c.text
 
 
 def test_citation_and_context():

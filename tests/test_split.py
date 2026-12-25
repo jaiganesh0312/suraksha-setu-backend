@@ -56,5 +56,5 @@ def test_related_rules_stay_in_plan_and_version():
     hits = [hit]
     result = expand_context(hits, corpus)
     assert hits == [hit]
-    assert [c.section for c in result] == ["4.4", "5", "6", "7"]
+    assert [c.section for c in result] == ["4.4", "5", "6"] + ["7"] * 6
     assert all(c.plan_id == "FAMILY" and c.version == "1.0" for c in result)
