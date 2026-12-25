@@ -63,13 +63,17 @@ def validate(result):
 
 
 def build(chunks, directory=CACHE, limit=0):
+    return build_texts([c.embedding_text for c in chunks], directory, limit)
+
+
+def build_texts(texts, directory, limit=0):
     directory.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(directory / "vectors.sqlite3")
     try:
         db.execute(
             "CREATE TABLE IF NOT EXISTS vectors (id TEXT PRIMARY KEY, result TEXT NOT NULL)"
         )
-        inputs = {key(c.embedding_text): c.embedding_text for c in chunks}
+        inputs = {key(text): text for text in texts}
         missing = []
         tokens = 0
         for digest, text in inputs.items():
@@ -81,7 +85,7 @@ def build(chunks, directory=CACHE, limit=0):
             else:
                 missing.append((digest, text))
         print(
-            f"{len(chunks)} chunks, {len(inputs)} distinct, {len(missing)} missing, {tokens} cached tokens",
+            f"{len(texts)} inputs, {len(inputs)} distinct, {len(missing)} missing, {tokens} cached tokens",
             flush=True,
         )
         if not missing or not limit:

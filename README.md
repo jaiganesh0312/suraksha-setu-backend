@@ -67,3 +67,16 @@ psql -h "$base" -d suraksha_setu -c 'SELECT plan_id, version, count(*) FROM chun
 With PostgreSQL running, use `uv run python -m app.db.policies` to replace the current plan versions from the SQLite snapshot. This requires complete policy files and their cached vectors. It validates every vector before import and checks cosine self-matches before commit. No AWS access is needed. Run `TEST_PGVECTOR=1 uv run python -m pytest` to include the temporary-table integration test.
 
 The search function accepts a query vector from the same model and requires plan ID and version. Self-matches check storage integrity only. Question-level recall requires independent query vectors.
+
+## Retrieval baseline
+
+Run `uv run python -m evals.questions` to check the separate .embedding-cache/eval/ cache at no cost. Only after reviewing the public inputs and authorizing charges, append `--max-calls N` to embed up to N missing questions. With the cache populated and PostgreSQL running, `uv run python -m evals.retrieval` scores both modes locally without AWS.
+
+Titan V2, 1024 dimensions, 42 v1.0 chunks, 36 templated single-plan questions. Exact cosine search before expansion. Each hit requires the expected plan and section together. MRR@5 averages reciprocal rank with zero for misses.
+
+| Scope | Recall@5 | Top 1 | MRR@5 | Wrong plan first |
+|---|---|---|---|---|
+| All plans | 36/36 | 33/36 | 0.958 | 2 |
+| Plan named in question | 36/36 | 35/36 | 0.986 | 0 |
+
+Unfiltered search ranked Family first for Basic and Senior maternity. Both modes ranked Senior day care above exclusions for treatment abroad. Test independent paraphrases next. This benchmark excludes the unsupported and security prompts and does not measure answer accuracy.
