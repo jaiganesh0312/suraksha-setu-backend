@@ -37,12 +37,13 @@ class HistoryInput(SummaryInput):
 
 
 class TicketInput(PolicyInput):
-    topic: Literal["policy", "claim", "other"]
+    topic: Literal["policy", "claim", "payment", "other"]
 
 
 TOPICS = {
     "policy": "Help with policy wording",
     "claim": "Help with a claim",
+    "payment": "Help with a premium payment",
     "other": "General support request",
 }
 TOOLS = {

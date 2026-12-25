@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from app.agents import escalation
 from app.api import payment_chat
 from app.llm.router import ModelError, Router, Usage
 from app.safety import public
@@ -72,11 +73,8 @@ SYSTEM = (
 # Split only at the start of a new request, preserving "Family and Senior",
 # "pre and post hospitalisation" and clause-internal lists.
 BOUNDARY = re.compile(
-    r"(?:[,;?.] *| +and +| +also +)(?:and +)?(?:also +)?(?=(?:what|when|where|how|is|are|can|do|does|has|show|list|track|check|raise|open|create|please|compare|tell)\b)",
+    r"(?:[,;?.] *| +and +| +also +)(?:and +)?(?:also +)?(?=(?:what|when|where|how|is|are|can|do|does|has|show|list|track|check|raise|open|create|file|could|would|please|compare|tell)\b)",
     re.IGNORECASE,
-)
-TICKET = re.compile(
-    r"(?:please )?(?:(?:can|could) you )?(?:raise|open|create|file) (?:an? |one )?(?:support )?ticket(?: for (?:me|my claim|my policy))?"
 )
 OWN_POLICY = re.compile(
     r"(?:please )?(?:show|fetch|get|list|download|view)(?: me)? my (?:policy|policies)(?: details)?"
@@ -102,7 +100,7 @@ def classify_part(q: str) -> Intent | None:
         return "claims"
     if OWN_POLICY.fullmatch(q):
         return "my_policy"
-    if TICKET.fullmatch(q):
+    if escalation.requested_topic(q):
         return "ticket"
     if re.search(
         r"\b(?:how much would|what would|estimate|calculate)\b.*\b(?:premium|install?ments?)\b",
@@ -127,7 +125,7 @@ def classify_part(q: str) -> Intent | None:
             q,
         )
         or public.FILING.search(q)
-        or re.search(r"\bhow (?:do|can) i (?:raise|open|create) a ticket", q)
+        or escalation.instructions(q)
     ):
         return "policy"
     if re.search(
@@ -168,6 +166,16 @@ def signals(text: str) -> tuple[Intent, ...]:
     guarded = " ".join(part for _, part in requests if not OWN_POLICY.fullmatch(part))
     if "refuse" in intents or public.BLOCK.search(guarded):
         return ("refuse",)
+    # A conditional or unclear fragment must not authorize a write.
+    # Only combine one explicit ticket request with exact account reads.
+    if "ticket" in intents and (
+        intents.count("ticket") != 1
+        or any(
+            item not in {"ticket", "claims", "my_policy", "summary", "history"}
+            for item in intents
+        )
+    ):
+        return ("clarify",)
     # An introductory sentence may name the plan only once. Keep its
     # follow-up clauses together after checking all explicit private intents.
     named = re.search(r"\bsetu (?:basic|family|senior)\b", q)

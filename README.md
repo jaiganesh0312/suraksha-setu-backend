@@ -53,7 +53,7 @@ Only backend code that has verified the session may pass `authenticated=True`. E
 | my_policy / owned_coverage | Read the owned policy and, for coverage, resolve the wording version before retrieval |
 | claims | Read live claim status |
 | summary / history | Read the premium schedule or transaction history |
-| ticket | Recognize an explicit request. Chat ticket creation is pending. |
+| ticket | Open or reuse a support ticket on an explicit authenticated request. |
 | advisor | Ask for a named plan. Personalized recommendations are pending. |
 | clarify / unsupported / refuse | Request details, explain a limitation or decline an unsafe request |
 
@@ -79,6 +79,25 @@ Claims, policy records and payment lookups work with live generation disabled. F
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_chat.py tests/test_customers.py tests/test_routing.py` with local PostgreSQL and simulated AWS calls.
 
+## Support tickets in chat (Week 5.5)
+
+Ask “How do I raise a support ticket?” without logging in to read the grievance procedure with §10 citations. Asking for instructions, receiving a ticket offer or replying “yes” does not create a ticket. Chat has no memory of a previous offer.
+
+To open a ticket, authenticate with the local mock login and send an explicit request to `POST /chat`, for example `{"message":"Raise a ticket for my claim"}`. This writes to the local database immediately.
+
+| Example | Stored summary |
+| --- | --- |
+| Raise a ticket for my claim | Help with a claim |
+| Create a support ticket about my policy | Help with policy wording |
+| Open a ticket for my installment | Help with a premium payment |
+| Raise a ticket | General support request |
+
+Only the verified owner and a fixed topic reach the MCP handler. The ticket contains no raw chat message. The top-level `ticket` object contains `id`, `status`, `summary` and `created_at`. Retrying the same topic returns the existing open ticket. A new ticket can be opened after closure.
+
+One ticket request can accompany an explicit account lookup, for example “Where is my claim and raise a ticket for my claim?” The response includes the verified claim and a separate support result. If the write fails, the support result is unavailable and no receipt is shown. An unconfirmed standalone write returns 503. Retry with the same topic. Send ambiguous or conditional ticket requests separately as a direct instruction.
+
+Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_chat.py tests/test_customers.py -k ticket` for rollback-only integration tests. No AWS calls are required. The support officer page, ticket closure workflow and automated 15-day handoff described in §10 are still pending.
+
 ## Local MCP tools
 
 Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add the ticket and payment tables to an existing local database. Enable local mock login as above. FastAPI hosts the stateless Streamable HTTP endpoint at `http://127.0.0.1:8000/mcp`. Use a trusted local MCP client and pass the same bearer token on every POST, including initialization and discovery. Keep tokens outside tool arguments, prompts and logs.
@@ -91,9 +110,9 @@ Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add
 | `get_payment_history` | `{}` or `{"policy_id":"POL0081"}` | Transactions on owned policies, newest settlements first |
 | `create_ticket` | `{"topic":"claim"}` | Open ticket for this customer and topic |
 
-Allowed topics are `policy`, `claim` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
+Allowed topics are `policy`, `claim`, `payment` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
 
-The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Authenticated chat invokes the read-only tool handlers. The support admin page is still planned.
+The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Authenticated chat invokes the four read handlers and the explicit ticket handler. The support admin page is still planned.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py -k mcp` for the local protocol, isolation and ticket tests.
 
@@ -325,7 +344,7 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path distinguishes guard, rule, generation, my_policy, claims, payment and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
+The response path distinguishes guard, rule, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. An unknown site can trigger a clarification.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
 

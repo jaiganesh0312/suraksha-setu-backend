@@ -57,7 +57,7 @@ class PolicyAnswer:
 
 def abstain(outcome, rule, usage=None):
     return PolicyAnswer(
-        "I couldn't verify that from the policy wording. Would you like to raise a support ticket?",
+        "I couldn't verify that from the policy wording. To request support, send “Raise a ticket for my policy”.",
         (),
         True,
         usage,

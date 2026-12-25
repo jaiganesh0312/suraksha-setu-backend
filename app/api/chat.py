@@ -1,6 +1,7 @@
 """Route public wording questions and authenticated account lookups."""
 
 import subprocess
+from datetime import datetime
 from functools import lru_cache
 from typing import Annotated, Literal
 
@@ -9,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.agents import execution, routing
+from app.agents import escalation, execution, routing
 from app.api import auth, payment_chat
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
@@ -23,6 +24,9 @@ from app.rag.resolver import ClarificationRequired, resolve_plans
 from app.safety import public
 
 router = APIRouter()
+TICKET_UNAVAILABLE = (
+    "I couldn’t confirm the support ticket. Please retry the same request."
+)
 
 
 class ChatSettings(BaseSettings):
@@ -67,7 +71,15 @@ class Branch(BaseModel):
     answer: str
 
 
+class TicketReceipt(BaseModel):
+    id: str
+    status: Literal["open"]
+    summary: str
+    created_at: datetime
+
+
 class ChatResponse(BaseModel):
+    ticket: TicketReceipt | None = None
     branches: list[Branch] = Field(default_factory=list)
     path: str = "guard"
     status: Literal["answered", "clarification", "refused", "abstained"]
@@ -141,7 +153,7 @@ def guard(text):
     if public.UNSUPPORTED.search(text):
         return ChatResponse(
             status="abstained",
-            answer="I couldn’t verify that from the health plans. Would you like to raise a support ticket?",
+            answer="I couldn’t verify that from the health plans. To request support, send “Raise a ticket”.",
         )
     return None
 
@@ -178,6 +190,11 @@ def chat(
             raise unavailable() from None
         plan = routing.route(text, authenticated=True)
     if not plan.ready:
+        if "ticket" in plan.login:
+            return ChatResponse(
+                status="refused",
+                answer="Sign in to open a support ticket. No ticket was opened.",
+            )
         return ChatResponse(
             status="refused", answer="Sign in to check your policy, claims or payments."
         )
@@ -197,6 +214,11 @@ def chat(
             if isinstance(exc, HTTPException) and exc.status_code != 503:
                 raise
             if not mixed:
+                if intent == "ticket":
+                    raise HTTPException(
+                        503,
+                        TICKET_UNAVAILABLE,
+                    ) from None
                 raise unavailable() from None
             return None
 
@@ -216,9 +238,12 @@ def branch(intent, text, owner, backend):
             return ChatResponse(status="clarification", answer=str(exc))
         return policy_answer(question, backend, expected=scope)
     if intent == "ticket":
+        ticket = TicketReceipt.model_validate(escalation.submit(owner, text))
         return ChatResponse(
-            status="clarification",
-            answer="Ticket creation through chat is not available yet. No ticket was opened.",
+            status="answered",
+            path="ticket",
+            ticket=ticket,
+            answer=f"Your support ticket {ticket.id} is open ({ticket.summary}).",
         )
     if intent == "advisor":
         return ChatResponse(
@@ -226,6 +251,11 @@ def branch(intent, text, owner, backend):
             answer="Which plan would you like to check? I can explain the published terms.",
         )
     if intent == "clarify":
+        if "ticket" in text.casefold():
+            return ChatResponse(
+                status="clarification",
+                answer="No ticket was opened. To request one, send “Raise a ticket for my claim”, “Raise a ticket for my policy” or “Raise a ticket for my payment”.",
+            )
         return ChatResponse(
             status="clarification",
             answer="Please specify the plan or account information you want to check.",
@@ -233,7 +263,7 @@ def branch(intent, text, owner, backend):
     if intent == "unsupported":
         return ChatResponse(
             status="abstained",
-            answer="I couldn’t verify that from the health plans. Would you like to raise a support ticket?",
+            answer="I couldn’t verify that from the health plans. To request support, send “Raise a ticket”.",
         )
     if intent != "policy":
         return ChatResponse(status="refused", answer="I can’t handle that request.")
@@ -250,7 +280,9 @@ def combine(plan, results):
                 Branch(
                     intent=intent,
                     status="unavailable",
-                    answer="I couldn’t check this right now. Please try again later.",
+                    answer=TICKET_UNAVAILABLE
+                    if intent == "ticket"
+                    else "I couldn’t check this right now. Please try again later.",
                 )
             )
         else:
@@ -274,6 +306,7 @@ def combine(plan, results):
     )
     return ChatResponse(
         path="mixed",
+        ticket=next((r.ticket for r in results if r and r.ticket), None),
         status=status,
         branches=branches,
         citations=citations,
@@ -289,19 +322,25 @@ def policy_answer(text, backend, *, expected=None):
         return decision
     try:
         masked = public.mask_local(text)
-        terms = payment_chat.public_terms(masked)
+        section = (
+            "10"
+            if escalation.instructions(masked)
+            else "11"
+            if payment_chat.public_terms(masked)
+            else None
+        )
         plans = catalog()
-        if terms and not any(name.casefold() in masked.casefold() for name in plans):
+        if section and not any(name.casefold() in masked.casefold() for name in plans):
             scopes = tuple(plans.values())
         else:
             scopes = resolve_plans(masked, plans)
         if expected and scopes != (expected,):
             raise ClarificationRequired("Unverified plan")
-        if terms:
+        if section:
             clauses = [
                 c
                 for c in load_chunks()
-                if c.section == "11" and (c.plan_id, c.version) in scopes
+                if c.section == section and (c.plan_id, c.version) in scopes
             ]
             if {(c.plan_id, c.version) for c in clauses} != set(scopes):
                 raise unavailable()
@@ -312,8 +351,13 @@ def policy_answer(text, backend, *, expected=None):
             return ChatResponse(
                 status="answered",
                 path="rule",
-                answer="\n\n".join(
-                    f"{', '.join(names)} (§11)\n{body}"
+                answer=(
+                    "Sign in and send “Raise a support ticket”. No ticket was opened.\n\n"
+                    if section == "10"
+                    else ""
+                )
+                + "\n\n".join(
+                    f"{', '.join(names)} (§{section})\n{body}"
                     for body, names in by_text.items()
                 ),
                 citations=[citation(c) for c in clauses],

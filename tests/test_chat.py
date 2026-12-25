@@ -359,3 +359,21 @@ def test_mixed_public_and_login_required(client, monkeypatch):
     assert "Sign in" in body["answer"] and "PAY00" not in body["answer"]
     lookup.assert_not_called()
     assert not backend.mock_calls
+
+
+@pytest.mark.parametrize(
+    "question,plans",
+    [
+        ("How can I raise a ticket?", {"BASIC", "FAMILY", "SENIOR"}),
+        ("How do I create a support ticket for Setu Family?", {"FAMILY"}),
+    ],
+)
+def test_ticket_help_uses_grievance_wording(client, question, plans):
+    http, backend = client
+    backend.enabled = False
+    data = http.post("/chat", json={"message": question}).json()
+    assert data["ticket"] is None and data["path"] == "rule"
+    assert {c["plan_id"] for c in data["citations"]} == plans
+    assert all(c["section"] == "10" for c in data["citations"])
+    assert "15 days" in data["answer"] and "No ticket was opened" in data["answer"]
+    assert not backend.mock_calls
