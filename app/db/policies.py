@@ -1,0 +1,109 @@
+"""Import cached policy vectors and search one plan/version using exact cosine distance."""
+
+import json
+import os
+import sqlite3
+from pathlib import Path
+
+import psycopg
+
+from app.rag.chunk import PolicyChunk, load_chunks
+from app.rag.embed import CACHE, MODEL, key, validate
+
+SOCKET = Path.home() / ".local/share/suraksha-setu"
+
+
+def connect():
+    dsn = os.getenv("SURAKSHA_DATABASE_URL")
+    if dsn:
+        return psycopg.connect(dsn)
+    return psycopg.connect(host=str(SOCKET), dbname="suraksha_setu")
+
+
+def cached_rows(chunks, cache=CACHE / "vectors.sqlite3"):
+    db = sqlite3.connect(f"{cache.as_uri()}?mode=ro", uri=True)
+    try:
+        rows = []
+        for c in chunks:
+            digest = key(c.embedding_text)
+            row = db.execute(
+                "SELECT result FROM vectors WHERE id=?", (digest,)
+            ).fetchone()
+            if not row:
+                raise ValueError(
+                    f"Missing cached embedding for {c.citation}, part {c.part}"
+                )
+            result = json.loads(row[0])
+            validate(result)
+            rows.append((c, digest, result["embedding"]))
+        return rows
+    finally:
+        db.close()
+
+
+def load_snapshot(conn, rows):
+    """Replace only the supplied plan versions, atomically. Supply complete versions."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS chunks (
+                plan_id text NOT NULL, version text NOT NULL, section text NOT NULL,
+                part integer NOT NULL, plan_name text NOT NULL, heading text NOT NULL,
+                body text NOT NULL, source text NOT NULL, start_offset integer NOT NULL,
+                model text NOT NULL, cache_key text NOT NULL, embedding vector(1024) NOT NULL,
+                PRIMARY KEY (plan_id, version, section, part)
+            )
+        """)
+        cur.executemany(
+            "DELETE FROM chunks WHERE plan_id=%s AND version=%s",
+            sorted({(c.plan_id, c.version) for c, _, _ in rows}),
+        )
+        cur.executemany(
+            """
+            INSERT INTO chunks (plan_id,version,section,part,plan_name,heading,body,
+                source,start_offset,model,cache_key,embedding)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::vector)
+        """,
+            [
+                (
+                    c.plan_id,
+                    c.version,
+                    c.section,
+                    c.part,
+                    c.plan_name,
+                    c.heading,
+                    c.text,
+                    c.source,
+                    c.start,
+                    MODEL,
+                    digest,
+                    json.dumps(vector),
+                )
+                for c, digest, vector in rows
+            ],
+        )
+
+
+def search(conn, vector, *, plan_id: str, version: str, limit: int = 5):
+    if not plan_id or not version or not 1 <= limit <= 100:
+        raise ValueError("Supply a plan, version and limit from 1 to 100")
+    results = conn.execute(
+        """
+        SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,
+               embedding <=> %s::vector AS distance
+        FROM chunks WHERE plan_id=%s AND version=%s AND model=%s
+        ORDER BY distance, section, part LIMIT %s
+    """,
+        (json.dumps(vector, allow_nan=False), plan_id, version, MODEL, limit),
+    )
+    return [(PolicyChunk(*row[:-1]), 1 - row[-1]) for row in results]
+
+
+if __name__ == "__main__":
+    rows = cached_rows(load_chunks())
+    with connect() as conn, conn.transaction():
+        load_snapshot(conn, rows)
+        for chunk, _, vector in rows:
+            hits = search(conn, vector, plan_id=chunk.plan_id, version=chunk.version)
+            if not hits or hits[0][0] != chunk or hits[0][1] < 0.99999:
+                raise ValueError(f"Round-trip failed for {chunk.citation}")
+    print(f"Loaded and verified {len(rows)} policy embeddings")

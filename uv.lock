@@ -911,6 +911,19 @@ wheels = [
 ]
 
 [[package]]
+name = "psycopg"
+version = "3.3.11"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
+    { name = "tzdata", marker = "sys_platform == 'win32'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/dd/4d/f5955b4ab84f3625b65c54748def895646da82b5c98a89c59680401245c0/psycopg-3.3.11.tar.gz", hash = "sha256:4def5804265c295cf4ceb25687864f9e1dcb10960d2aa3696f00976e8c4583c4", size = 181017, upload-time = "2026-12-23T12:50:46.174Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/fb/b2/6d06a808607fd17bd53f2ea5af1f743b59ec798b3619d4fec29e6804f826/psycopg-3.3.11-py3-none-any.whl", hash = "sha256:df7bcaeacddfe33dd05bf8d83b1ea575af3a1f79346f6a675f5f78d32eccc94e", size = 229589, upload-time = "2026-12-23T12:48:32.824Z" },
+]
+
+[[package]]
 name = "pydantic"
 version = "2.14.4"
 source = { registry = "https://pypi.org/simple" }
@@ -1400,6 +1413,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "faker" },
     { name = "fastapi", extra = ["standard"] },
+    { name = "psycopg" },
     { name = "pydantic-settings" },
 ]
 
@@ -1415,6 +1429,7 @@ dev = [
 requires-dist = [
     { name = "faker", specifier = ">=40.83.0" },
     { name = "fastapi", extras = ["standard"], specifier = ">=0.168.4" },
+    { name = "psycopg", specifier = ">=3.2" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
 ]
 

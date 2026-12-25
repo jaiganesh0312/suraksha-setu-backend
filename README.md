@@ -50,3 +50,20 @@ uv run python -m app.rag.embed
 To authorize a paid run, append `--max-calls N` with the approved number of missing inputs. The command stops before invocation if the missing count exceeds N. Each distinct input is sent to Amazon Titan Text Embeddings V2 with 1024 dimensions and normalization enabled. Automatic CLI retries are disabled. Only policy embedding text is submitted.
 
 Keep the ignored .embedding-cache/vectors.sqlite3 file between runs. Each successful response is committed separately. Join vectors.id to key(chunk.embedding_text) in app.rag.embed, which includes the model ID and request settings. A fresh checkout lacks this cache. Check the missing count before any rerun, especially after a timeout where AWS may have processed a request without returning a response.
+
+## Local pgvector search
+
+Use a dedicated PostgreSQL database with the vector extension enabled. Export SURAKSHA_DATABASE_URL to use another database. The default connects via the private Unix socket in ~/.local/share/suraksha-setu to database suraksha_setu.
+
+On the configured Ubuntu development machine, start the existing cluster if stopped, inspect the data and stop it when finished with these commands.
+
+```sh
+base="$HOME/.local/share/suraksha-setu"
+/usr/lib/postgresql/18/bin/pg_ctl -D "$base/pg" -l "$base/server.log" start
+psql -h "$base" -d suraksha_setu -c 'SELECT plan_id, version, count(*) FROM chunks GROUP BY 1,2'
+/usr/lib/postgresql/18/bin/pg_ctl -D "$base/pg" stop
+```
+
+With PostgreSQL running, use `uv run python -m app.db.policies` to replace the current plan versions from the SQLite snapshot. This requires complete policy files and their cached vectors. It validates every vector before import and checks cosine self-matches before commit. No AWS access is needed. Run `TEST_PGVECTOR=1 uv run python -m pytest` to include the temporary-table integration test.
+
+The search function accepts a query vector from the same model and requires plan ID and version. Self-matches check storage integrity only. Question-level recall requires independent query vectors.
