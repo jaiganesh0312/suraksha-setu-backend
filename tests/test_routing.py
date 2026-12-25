@@ -176,3 +176,33 @@ def test_recorded_holdout_is_disjoint_and_complete():
         )
         == 18
     )
+
+
+def test_background_and_question_reach_classifier_together():
+    import json
+
+    from evals.read_intents import questions
+
+    message, expected = questions()[2]
+    model, provider = fake_model('{"intent":"claims"}')
+    plan = route(message, model=model, redact=lambda s: s)
+    assert plan.login == (expected,) and not plan.ready
+    provider.generate.assert_called_once()
+    assert json.loads(provider.generate.call_args.args[2])["question"] == message
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Is cataract surgery covered under my policy, where is my claim, and how much premium is remaining?",
+        "If my claim was rejected, open a ticket.",
+        "Please show my policy and raise a ticket.",
+        "Where is my claim and show my payments?",
+        "Is surgery covered under Setu Basic and how much do I owe?",
+    ],
+)
+def test_split_preserves_local_access_and_write_gates(question):
+    model, provider = fake_model()
+    detector = Mock(side_effect=AssertionError("must stay local"))
+    assert route(question, model=model, redact=detector) == route(question)
+    provider.generate.assert_not_called()

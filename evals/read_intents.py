@@ -13,35 +13,54 @@ from app.rag.chunk import POLICIES
 from app.safety import public
 
 DATA = POLICIES.parent / "eval_read_paraphrases.json"
+FOLLOWUPS = DATA.with_name("eval_read_followups.json")
 PROFILE = "apac.amazon.nova-lite-v1:0"
 
 
-def questions():
-    rows = json.loads(DATA.read_text())
+def questions(dataset=DATA):
+    rows = json.loads(dataset.read_text())
     keys = {q.casefold().rstrip("?.! ") for q, _ in rows}
     if len(rows) != len(keys):
         raise ValueError("Duplicate evaluation question")
     for file in [*DATA.parent.glob("eval*.json"), DATA.parent / "security_cases.json"]:
-        if file != DATA:
+        if file != dataset:
             text = file.read_text().casefold()
             if any(key in text for key in keys):
                 raise ValueError(f"Overlap with {file.name}")
     return rows
 
 
-def recorded():
+def recorded(followup=False):
     record = json.loads(
-        Path(__file__).with_name("read_intents_recorded.json").read_text()
+        Path(__file__)
+        .with_name(
+            "read_followups_recorded.json" if followup else "read_intents_recorded.json"
+        )
+        .read_text()
     )
-    if record["data_sha256"] != hashlib.sha256(DATA.read_bytes()).hexdigest():
+    if record["data_sha256"] != hashlib.sha256(inputs(followup)).hexdigest():
         raise ValueError("Questions differ from the recorded evaluation")
     return record["predictions"]
 
 
-def evaluate(live=False, limit=0, replay=False):
-    rows = questions()
+def inputs(followup):
+    return DATA.read_bytes() + (FOLLOWUPS.read_bytes() if followup else b"")
+
+
+def suite(followup):
+    if not followup:
+        return questions()
+    # Re-test only the misses from the original run. Keep them out of the fresh score.
+    previous = zip(questions(), recorded(), strict=True)
+    misses = [row for row, pred in previous if pred["route"] != [row[1]]]
+    return misses + questions(FOLLOWUPS)
+
+
+def evaluate(live=False, limit=0, replay=False, followup=False):
+    rows = suite(followup)
+    retries = len(rows) - len(questions(FOLLOWUPS)) if followup else 0
     fingerprint = hashlib.sha256(
-        DATA.read_bytes()
+        inputs(followup)
         + Path(routing.__file__).read_bytes()
         + Path(public.__file__).read_bytes()
         + PROFILE.encode()
@@ -66,7 +85,7 @@ def evaluate(live=False, limit=0, replay=False):
         if live
         else None
     )
-    previous = recorded() if replay else None
+    previous = recorded(followup) if replay else None
     scores = Counter()
     counts = Counter()
     for i, (question, expected) in enumerate(rows, 1):
@@ -90,11 +109,14 @@ def evaluate(live=False, limit=0, replay=False):
                     )
                 with path.open("x") as f:
                     json.dump(result, f)
+        if i <= retries:
+            print("Regression", i, expected, result, flush=True)
+            continue
         counts[expected] += 1
         hit = result["route"] == [expected]
         scores[expected] += int(hit)
         print(i, expected, result, flush=True)
-    print(f"Exact match {sum(scores.values())}/{len(rows)}")
+    print(f"Exact match {sum(scores.values())}/{sum(counts.values())}")
     for key, total in counts.items():
         print(key, scores[key], total)
 
@@ -105,5 +127,6 @@ if __name__ == "__main__":
     mode.add_argument("--live", action="store_true")
     mode.add_argument("--recorded", action="store_true")
     parser.add_argument("--max-calls", type=int, default=0)
+    parser.add_argument("--followup", action="store_true")
     args = parser.parse_args()
-    evaluate(args.live, args.max_calls, args.recorded)
+    evaluate(args.live, args.max_calls, args.recorded, args.followup)

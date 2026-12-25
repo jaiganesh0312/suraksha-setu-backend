@@ -36,7 +36,7 @@ def test_customer_service_failure(monkeypatch):
 
 @pytest.fixture
 def client(monkeypatch):
-    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED","false")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "false")
     if os.getenv("TEST_PGVECTOR") != "1":
         pytest.skip("requires local PostgreSQL")
     monkeypatch.setenv("MOCK_AUTH_ENABLED", "true")
@@ -686,4 +686,51 @@ def test_claim_paraphrases_and_model_session_gate(client, monkeypatch):
     for auth_header, status in [({}, 200), ({"Authorization": "Bearer bad"}, 401)]:
         reply = http.post("/chat", headers=auth_header, json={"message": prompts[-1]})
         assert reply.status_code == status and "CLM0001" not in reply.text
+    backend.retrieve.assert_not_called()
+
+
+def test_recorded_claim_followups_use_only_verified_session(client, monkeypatch):
+    import json
+    from unittest.mock import Mock
+
+    from app.api import chat
+    from app.llm.router import Completion, Router, Settings
+    from evals.read_intents import recorded, suite
+
+    http, _ = client
+    owner = login(client, "0000000004")
+    other = login(client, "0000000007")
+    provider = Mock()
+    backend = Mock(enabled=False)
+    backend.redact.side_effect = lambda q: q
+    backend.intent_model = Router(
+        Settings(
+            _env_file=None, enabled=True, provider="replay", routes={}, fallback=None
+        ),
+        {"replay": provider},
+    )
+    monkeypatch.setitem(app.dependency_overrides, chat.service, lambda: backend)
+    checked = 0
+    for (question, expected), prediction in zip(
+        suite(True), recorded(True), strict=True
+    ):
+        if expected != "claims":
+            continue
+        checked += 1
+        provider.generate.return_value = Completion(
+            json.dumps({"intent": prediction["route"][0]}),
+            prediction["input_tokens"],
+            prediction["output_tokens"],
+        )
+        for headers, own_id, foreign_id in [
+            (owner, "CLM0001", "CLM0002"),
+            (other, "CLM0002", "CLM0001"),
+        ]:
+            response = http.post("/chat", headers=headers, json={"message": question})
+            assert response.json()["path"] == "claims"
+            assert own_id in response.text and foreign_id not in response.text
+        guest = http.post("/chat", json={"message": question})
+        assert guest.json()["status"] == "refused" and "CLM" not in guest.text
+    assert checked == 5
+    assert provider.generate.call_count == 3 * checked
     backend.retrieve.assert_not_called()

@@ -76,6 +76,14 @@ The run used 19 Comprehend requests and 19 Nova Lite classifications. A two-sent
 
 Run `uv run python -m evals.read_intents` for the offline path and `uv run python -m evals.read_intents --recorded` to score the saved predictions without AWS. Only `--live --max-calls 20` opts into a paid rerun with the pinned profile, no answer generation and no embedding calls. Results are cached per evaluation fingerprint. Changing code or data can invalidate that cache.
 
+### Read routing follow-up
+
+The updated router keeps background with a related question when it finds no separate account operation or second clear intent. Pricing a new enrollment goes to the advisor even when a plan is named. The advisor still needs a pricing implementation. Existing account access checks and explicit ticket rules stay local.
+
+The two prior misses both routed correctly on a targeted rerun. A separate [set of ten fresh paraphrases](data/eval_read_followups.json) scored 10/10 with APAC Nova Lite and 2/10 offline. The new set covers four claims, three quote requests, two public payment rules and one premium balance. This small, focused set does not establish general accuracy. The original 18/20 baseline remains unchanged.
+
+Run `uv run python -m evals.read_intents --followup --recorded` for the saved predictions or omit `--recorded` to test local fallback. The first two rows are regressions excluded from the new score. A paid rerun requires `--followup --live --max-calls 12`. The recorded run used 12 classifications and 12 PII checks. No embeddings or generated answers were requested.
+
 ## Chat agents and parallel execution (Week 5.3–5.4)
 
 Run `uv run python -m app.db.customers seed` after upgrading. The local fictional policies use wording v1.0. For an owned coverage question the service needs one active policy and an exact plan and wording version match. If either is ambiguous, it asks for clarification.

@@ -1,0 +1,12 @@
+[
+  ["I sent the discharge papers last Tuesday. Is there a decision yet?", "claims"],
+  ["The hospital bill was submitted a month ago. When should the reimbursement reach me?", "claims"],
+  ["I was told the insurer would refund my expenses. Has the transfer gone through?", "claims"],
+  ["The app says my reimbursement is being processed. What stage is it at now?", "claims"],
+  ["I'm 46 and considering Setu Family. How much would the first year set me back?", "advisor"],
+  ["What premium would a new Setu Senior customer aged 62 have to budget for?", "advisor"],
+  ["Could you work out the monthly price of joining Setu Basic at age 28?", "advisor"],
+  ["Setu Family interests me. Can the annual charge be split into two payments?", "policy"],
+  ["Is there a surcharge for choosing monthly billing on Setu Basic?", "policy"],
+  ["My renewal is months away. How much of this year's insurance bill is still unpaid?", "summary"]
+]
