@@ -1,55 +1,18 @@
 """Compare cached dense rankings, PostgreSQL lexical search and evidence expansion."""
 
-import re
 from collections import defaultdict
 from statistics import mean
 
 from app.db.policies import connect
 from app.rag.chunk import expand_context, load_chunks
-from app.rag.embed import MODEL
+from app.rag.hybrid import fuse, lexical_chunks
 from app.rag.split import count_tokens
 from evals.challenge import evaluate, scores
 from evals.questions import cases, hard_cases
 
-SYNONYMS = {
-    r"\b(abroad|overseas|foreign|international)\b": "treatment outside India",
-    r"\b(patient share|my share|out of pocket)\b": "co-payment",
-    r"\b(existing illness|prior condition)\b": "pre-existing disease",
-    r"\b(overnight|hospital stay)\b": "hospitalisation",
-    r"\b(follow.up|after discharge)\b": "post hospitalisation",
-    r"\b(ceiling|cap)\b": "limit",
-}
-
 
 def lexical(conn, question, scope, synonyms=False):
-    text = re.sub(r"\b(setu|basic|family|senior)\b", "", question.casefold())
-    if synonyms:
-        text += " " + " ".join(
-            value for pattern, value in SYNONYMS.items() if re.search(pattern, text)
-        )
-    terms = list(dict.fromkeys(re.findall(r"[a-z0-9]+", text)))
-    if not terms:
-        return []
-    rows = conn.execute(
-        """
-        WITH q AS (SELECT websearch_to_tsquery('english',%s) AS query),
-        docs AS (SELECT plan_id,coalesce(clause_id,section) AS label,section,part,
-            to_tsvector('english',heading || ' ' || body) AS doc
-            FROM chunks WHERE plan_id=%s AND version=%s AND model=%s)
-        SELECT plan_id,label FROM docs,q WHERE doc @@ query
-        ORDER BY ts_rank_cd(doc,query) DESC,section,part
-    """,
-        (" OR ".join(terms), *scope, MODEL),
-    )
-    return [f"{plan}:{label}" for plan, label in rows]
-
-
-def fuse(*rankings):
-    weights = defaultdict(float)
-    for ranking in rankings:
-        for rank, label in enumerate(dict.fromkeys(ranking), 1):
-            weights[label] += 1 / (60 + rank)
-    return sorted(weights, key=weights.get, reverse=True)
+    return [label(c) for c in lexical_chunks(conn, question, scope, synonyms)]
 
 
 def label(c):
@@ -112,23 +75,22 @@ def compare(conn, rows):
         )
 
 
+def original_cases():
+    return [
+        {
+            "question": c["question"],
+            "targets": [
+                c["plan_id"] + ":" + ("7.5" if c["section"] == "7" else c["section"])
+            ],
+        }
+        for c in cases()
+    ]
+
+
 if __name__ == "__main__":
     with connect() as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         print("Challenge")
         compare(conn, hard_cases())
         print("Original")
-        compare(
-            conn,
-            [
-                {
-                    "question": c["question"],
-                    "targets": [
-                        c["plan_id"]
-                        + ":"
-                        + ("7.5" if c["section"] == "7" else c["section"])
-                    ],
-                }
-                for c in cases()
-            ],
-        )
+        compare(conn, original_cases())

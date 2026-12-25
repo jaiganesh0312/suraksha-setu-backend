@@ -138,3 +138,11 @@ Run `uv run python -m evals.experiments` with the two cached query sets and the 
 RRF with synonyms at depth three averaged 285 estimated tokens, recovered Family co-payment and still missed Singapore treatment. It retained 36/36 original top-one hits, but lost top-one evidence on the challenge ambulance typo and childbirth comparison. The synonyms reflect observed failures, so use fresh questions before rollout.
 
 Expanding related sections after dense retrieval at depths 1, 3 and 5 yielded complete context for 20, 24 and 26 challenge questions respectively. Mean estimated tokens were 224, 503 and 730, counting embedding text with metadata. Expansion includes all six exclusions for benefit hits, so coverage can improve without ranking the relevant clause higher. These are context coverage results, not fixed-depth recall.
+
+### Application retrieval
+
+Call `app.rag.hybrid.hybrid_search(conn, question, vector, catalog, owned=None)` with redacted text, its Titan V2 vector and a trusted mapping of plan names to (plan ID, version). Only supply owned from a verified policy lookup. Each scope returns three ranked chunks by default and up to two deduplicated supporting chunks. The caller must preserve the distinction when scoring or rendering citations. This module does not invoke a model or expose a chat endpoint.
+
+Search combines up to 100 dense candidates with PostgreSQL full-text matches per plan via reciprocal rank fusion. Benefit questions can add waiting or co-payment rules. Overseas wording or a care term with a recognized destination can add the treatment-outside-India exclusion. These cues are limited English patterns for this corpus. They can miss locations or references and cannot establish eligibility.
+
+Run `uv run python -m evals.hybrid` offline using the cached query sets. On the 26 challenge queries, mean Recall@1 was 74.36% and Recall@3 was 96.15% (25 complete). The Singapore surgery question needed a fourth supporting clause. After expansion all 26 had complete evidence at 286.3 estimated tokens on average. The original 36 had 100% recall at both depths. The Singapore example informed the rules, so evaluate unseen locations separately. These metrics exclude response generation and safety behavior.

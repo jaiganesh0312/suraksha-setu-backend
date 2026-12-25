@@ -1,0 +1,62 @@
+from dataclasses import replace
+
+import pytest
+
+from app.rag import hybrid
+from app.rag.chunk import load_chunks
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("Surgery in Singapore", True),
+        ("Care in the United Kingdom", True),
+        ("Dialysis overseas", True),
+        ("Surgery in India", False),
+        ("A flight to Singapore", False),
+        ("Treatment in Singaporeville", False),
+    ],
+)
+def test_geographic_cues(text, expected):
+    assert hybrid.overseas(text) is expected
+
+
+def test_selective_support():
+    chunks = [c for c in load_chunks() if c.plan_id == "BASIC"]
+    benefit = next(c for c in chunks if c.section == "4.4")
+    assert not hybrid.support("Day care?", [benefit], chunks)
+    assert [
+        c.section
+        for c in hybrid.support("What is my share and wait?", [benefit], chunks)
+    ] == ["6", "5"]
+    abroad = next(c for c in chunks if c.clause_id == "7.5")
+    assert not hybrid.support("Treatment abroad?", [abroad], chunks)
+    assert hybrid.support("Treatment abroad?", [benefit], chunks) == (abroad,)
+
+
+def test_comparison_and_isolation(monkeypatch):
+    plans = {"Setu Senior": ("SENIOR", "1.0"), "Setu Family": ("FAMILY", "1.0")}
+    corpus = load_chunks()
+
+    def dense(conn, vector, scopes, limit):
+        return {
+            scope: [(c, 1) for c in corpus if (c.plan_id, c.version) == scope]
+            for scope in scopes
+        }
+
+    monkeypatch.setattr(hybrid, "retrieve", dense)
+    monkeypatch.setattr(hybrid, "lexical_chunks", lambda *a, **kw: [])
+    q = "Compare Senior and Family surgery in Nepal"
+    evidence = hybrid.hybrid_search(None, q, [], plans)
+    assert len(evidence) == 2
+    for scope, group in evidence.items():
+        assert len(group.ranked) == 3
+        assert [c.clause_id for c in group.supporting] == ["7.5"]
+        assert all(
+            (c.plan_id, c.version) == scope for c in group.ranked + group.supporting
+        )
+    monkeypatch.setattr(
+        hybrid, "lexical_chunks", lambda *a, **kw: [replace(corpus[0], version="0.9")]
+    )
+    with pytest.raises(ValueError, match="outside requested scope"):
+        hybrid.hybrid_search(None, q, [], plans)
