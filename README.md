@@ -122,3 +122,19 @@ Run `uv run python -m evals.questions --hard` to check the separate challenge in
 | 5 | 94.23% | 24/26 |
 
 These results use 57 chunks, before related-section expansion. Four questions require two clauses from one plan, so complete coverage at depth one cannot exceed 22/26. At depth five Senior surgery in Singapore missed the overseas exclusion (7.5). The Family maternity and patient share query found the benefit but missed co-payment (§6). These are evidence retrieval results only.
+
+### Offline retrieval experiments
+
+Run `uv run python -m evals.experiments` with the two cached query sets and the 57-chunk database. Depth applies independently per plan. FTS uses PostgreSQL English full-text ranking over headings and bodies. Synonyms add lexical terms only. Reciprocal rank fusion (RRF) combines dense and lexical rankings with constant 60 and dense-first ties.
+
+| Challenge method | Recall@1 | Recall@3 | Recall@5 | Complete at 5 | Mean estimated tokens at 5 |
+|---|---:|---:|---:|---:|---:|
+| Dense | 73.08% | 86.54% | 94.23% | 24/26 | 444 |
+| FTS | 53.85% | 70.51% | 85.90% | 21/26 | 344 |
+| FTS + synonyms | 61.54% | 78.21% | 89.74% | 23/26 | 360 |
+| RRF | 72.44% | 94.23% | 94.23% | 24/26 | 465 |
+| RRF + synonyms | 74.36% | 96.15% | 96.15% | 25/26 | 462 |
+
+RRF with synonyms at depth three averaged 285 estimated tokens, recovered Family co-payment and still missed Singapore treatment. It retained 36/36 original top-one hits, but lost top-one evidence on the challenge ambulance typo and childbirth comparison. The synonyms reflect observed failures, so use fresh questions before rollout.
+
+Expanding related sections after dense retrieval at depths 1, 3 and 5 yielded complete context for 20, 24 and 26 challenge questions respectively. Mean estimated tokens were 224, 503 and 730, counting embedding text with metadata. Expansion includes all six exclusions for benefit hits, so coverage can improve without ranking the relevant clause higher. These are context coverage results, not fixed-depth recall.

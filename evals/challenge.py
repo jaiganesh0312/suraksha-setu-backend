@@ -20,12 +20,12 @@ def scores(results, k):
     return mean(fractions), fractions.count(1)
 
 
-def evaluate(conn):
+def evaluate(conn, rows=None, limit=5):
     plans = checked_catalog(conn)
     path = QUERY_CACHE / "vectors.sqlite3"
     results = []
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
-        for row in hard_cases():
+        for row in (hard_cases() if rows is None else rows):
             question = row["question"]
             cached = db.execute(
                 "SELECT result FROM vectors WHERE id=?", (key(question),)
@@ -37,7 +37,7 @@ def evaluate(conn):
             data = json.loads(cached[0])
             validate(data)
             scopes = resolve_plans(question, plans)
-            hits = retrieve(conn, data["embedding"], scopes)
+            hits = retrieve(conn, data["embedding"], scopes, limit=limit)
             groups = {
                 scope: [f"{c.plan_id}:{c.clause_id or c.section}" for c, _ in group]
                 for scope, group in hits.items()
