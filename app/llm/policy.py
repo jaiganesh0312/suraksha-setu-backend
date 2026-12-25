@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from app.rag.chunk import PolicyChunk
 from app.rag.hybrid import Evidence, foreign_site, hybrid_search, overseas
 
 from .facts import verified_text
@@ -49,6 +50,7 @@ class PolicyAnswer:
     outcome: str
     rule: str
     rows: tuple[ComparisonRow, ...] = ()
+    evidence: tuple[PolicyChunk, ...] = ()
 
 
 def abstain(outcome, rule, usage=None):
@@ -149,6 +151,7 @@ def validate_response(raw, usage, question, sources, groups):
         "answered",
         "passed",
         rows,
+        tuple(selected),
     )
 
 
@@ -172,6 +175,7 @@ def location_rule(question, sources):
                     None,
                     "rule_answered",
                     "domestic_treatment",
+                    evidence=(c,),
                 )
         return PolicyAnswer(
             "Which procedure in India would you like me to check?",
@@ -218,6 +222,7 @@ def location_rule(question, sources):
                 None,
                 "rule_answered",
                 "foreign_treatment_exclusion",
+                evidence=(c,),
             )
     return None
 

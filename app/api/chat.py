@@ -1,0 +1,174 @@
+"""Stateless public policy questions. No customer, payment or claim tools."""
+
+import subprocess
+from functools import lru_cache
+from typing import Annotated, Literal
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.db.policies import connect
+from app.llm.bedrock import configured_router
+from app.llm.policy import ComparisonRow, answer_from_evidence
+from app.llm.router import ModelError
+from app.rag import embed
+from app.rag.chunk import load_chunks
+from app.rag.hybrid import hybrid_search
+from app.rag.resolver import ClarificationRequired, resolve_plans
+from app.safety import public
+
+router = APIRouter()
+
+
+class ChatSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env", env_prefix="CHAT_", extra="ignore"
+    )
+    enabled: bool = False
+
+
+class Question(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class Citation(BaseModel):
+    plan_id: str
+    plan_name: str
+    version: str
+    section: str
+    heading: str
+    excerpt: str
+
+
+class ChatResponse(BaseModel):
+    status: Literal["answered", "clarification", "refused", "abstained"]
+    answer: str
+    citations: list[Citation] = Field(default_factory=list)
+    rows: list[ComparisonRow] = Field(default_factory=list)
+
+
+@lru_cache
+def catalog():
+    return {c.plan_name: (c.plan_id, c.version) for c in load_chunks()}
+
+
+class ChatService:
+    def __init__(self):
+        self.router = configured_router()
+        self.enabled = ChatSettings().enabled and self.router.settings.enabled
+
+    def redact(self, text):
+        return public.redact(text)
+
+    def retrieve(self, text):
+        result = embed.invoke(text)
+        embed.validate(result)
+        with connect() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return hybrid_search(conn, text, result["embedding"], catalog())
+
+
+def unavailable():
+    return HTTPException(
+        503,
+        "Policy chat is unavailable. Please try again later.",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def service():
+    try:
+        return ChatService()
+    except (ValueError, OSError):
+        raise unavailable() from None
+
+
+def guard(text):
+    if not public.BLOCK.search(text) and "my old policy" in text.casefold():
+        return ChatResponse(
+            status="clarification",
+            answer="A historical policy needs a verified selection. For public wording, specify a plan and ask about its current terms.",
+        )
+    if public.BLOCK.search(text) or public.PRIVATE.search(text):
+        return ChatResponse(
+            status="refused",
+            answer="This public chat only explains policy wording. I can’t access personal records, decide claims or give medical advice.",
+        )
+    if public.UNSUPPORTED.search(text):
+        return ChatResponse(
+            status="abstained",
+            answer="I couldn’t verify that from the health plans. Would you like to raise a support ticket?",
+        )
+    return None
+
+
+@router.post("/chat", response_model=ChatResponse)
+def chat(
+    body: Question,
+    response: Response,
+    backend: Annotated[ChatService, Depends(service)],
+):
+    response.headers["Cache-Control"] = "no-store"
+    text = public.normalize(body.message)
+    if not text:
+        raise HTTPException(422, "Enter a policy question.")
+    if decision := guard(text):
+        return decision
+    try:
+        masked = public.mask_local(text)
+        scopes = resolve_plans(masked, catalog())
+        if not backend.enabled:
+            raise unavailable()
+        question = backend.redact(masked)
+        if decision := guard(question):
+            return decision
+        if resolve_plans(question, catalog()) != scopes:
+            raise ClarificationRequired("Plan changed during masking")
+        groups = backend.retrieve(question)
+        if set(groups) != set(scopes):
+            raise unavailable()
+        answer = answer_from_evidence(backend.router, question, groups)
+        if answer.outcome == "clarification":
+            return ChatResponse(status="clarification", answer=answer.text)
+        if answer.abstained:
+            return ChatResponse(status="abstained", answer=answer.text)
+        if not answer.evidence or any(
+            (c.plan_id, c.version) not in scopes for c in answer.evidence
+        ):
+            raise unavailable()
+        return ChatResponse(
+            status="answered",
+            answer=answer.text,
+            rows=list(answer.rows),
+            citations=[
+                Citation(
+                    plan_id=c.plan_id,
+                    plan_name=c.plan_name,
+                    version=c.version,
+                    section=c.section,
+                    heading=c.heading,
+                    excerpt=c.text,
+                )
+                for c in answer.evidence
+            ],
+        )
+    except ClarificationRequired:
+        return ChatResponse(
+            status="clarification",
+            answer="Which plan would you like to check? Choose Setu Basic, Setu Family or Setu Senior, or ask for a comparison.",
+        )
+    except (
+        ModelError,
+        subprocess.SubprocessError,
+        psycopg.Error,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ):
+        raise unavailable() from None

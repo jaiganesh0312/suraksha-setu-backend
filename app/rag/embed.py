@@ -25,7 +25,7 @@ def key(text):
     return hashlib.sha256((MODEL + payload(text)).encode()).hexdigest()
 
 
-def invoke(text, directory):
+def invoke(text, directory=None):
     with tempfile.TemporaryDirectory(dir=directory) as work:
         request = Path(work) / "request.json"
         response = Path(work) / "response.json"
@@ -46,6 +46,8 @@ def invoke(text, directory):
             ],
             env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
             stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=15,
             check=True,
         )
         return json.loads(response.read_text())

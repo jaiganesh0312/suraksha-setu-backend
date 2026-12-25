@@ -1,6 +1,6 @@
 # SurakshaSetu backend
 
-FastAPI health check and policy ingestion for a fictional health insurance copilot.
+FastAPI public policy Q&A and policy ingestion for a fictional health insurance copilot.
 From the repository root, use Python 3.12+ and uv.
 
 ```sh
@@ -11,6 +11,29 @@ uv run fastapi dev app/main.py
 ```
 
 GET /health returns `{"status":"ok"}`. Chunking and tests run offline once dependencies are installed.
+
+## Public policy chat
+
+POST /chat accepts only a JSON object with a message of 1–1,000 characters. Try this clarification with no paid calls after starting FastAPI.
+
+```sh
+curl -X POST http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"message":"Is maternity covered?"}'
+```
+
+Responses include status (answered, clarification, refused or abstained), answer, citations and comparison rows. Citations contain the plan ID, plan name, version, public section number, heading and exact excerpt. No customer identifiers are accepted. A ticket offer does not create a ticket. Invalid requests return 422 without echoing request values. Disabled or unavailable dependencies return 503 for requests requiring live inference.
+
+Live policy Q&A requires the loaded PostgreSQL corpus and an AWS CLI profile with access to Comprehend, Titan V2 and a compatible Bedrock generation model. For the previously tested APAC generation profile, set these values locally in .env and restart the backend only when ready to incur charges.
+
+```dotenv
+CHAT_ENABLED=true
+LLM_ENABLED=true
+LLM_PROVIDER=bedrock
+LLM_MODEL_ID=apac.amazon.nova-lite-v1:0
+```
+
+A named question such as "Compare Family and Senior co-pay" can incur a Comprehend detection call, a Titan embedding and a generation call. A configured fallback may add one generation call. Chat does not reuse the evaluation cache. Local checks mask common identifiers before Comprehend receives the remaining text. Detection errors stop the request. Only masked questions go to embedding and generation. The APAC profile can process requests across regions.
+
+Use fictional data on localhost only. Input rules and PII detection are imperfect. There is no login, personal data access, rate limiting or per-user spending cap here. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
 
 ## Policy ingestion
 

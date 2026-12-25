@@ -1,4 +1,8 @@
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.api.chat import router
 
 app = FastAPI(
     title="SurakshaSetu API",
@@ -10,3 +14,16 @@ app = FastAPI(
 @app.get("/health")
 def health_check():
     return {"status": "ok"}
+
+
+app.include_router(router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    # FastAPI's default validation body can echo personal input.
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "Invalid request. Check the required fields and length."},
+        headers={"Cache-Control": "no-store"},
+    )

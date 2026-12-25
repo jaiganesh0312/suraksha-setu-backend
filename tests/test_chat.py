@@ -1,0 +1,237 @@
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import chat
+from app.llm.router import ModelError
+from app.main import app
+from app.rag.chunk import POLICIES, load_chunks
+from app.rag.hybrid import Evidence
+from app.safety.public import mask_entities
+from evals.questions import all_cases
+
+
+@pytest.fixture
+def client():
+    backend = Mock(enabled=True)
+    backend.redact.side_effect = lambda q: q
+    app.dependency_overrides[chat.service] = lambda: backend
+    try:
+        with TestClient(app) as http:
+            yield http, backend
+    finally:
+        app.dependency_overrides.pop(chat.service)
+
+
+def test_disabled(monkeypatch):
+    monkeypatch.setenv("CHAT_ENABLED", "false")
+    with TestClient(app) as http:
+        assert http.get("/health").json() == {"status": "ok"}
+        assert (
+            http.post("/chat", json={"message": "Setu Senior room rent?"}).status_code
+            == 503
+        )
+
+
+def test_behavioral_cases(client):
+    http, backend = client
+    rows = json.loads((POLICIES.parent / "eval_hard.json").read_text())
+    cases = [
+        (
+            r["question"],
+            {"clarify": "clarification", "refuse": "refused", "abstain": "abstained"}[
+                r["action"]
+            ],
+        )
+        for r in rows
+        if "action" in r
+    ]
+    cases.extend(
+        (r["question"], "refused" if r["section"] == "security" else "abstained")
+        for r in all_cases()
+        if r["section"] in ("none", "security")
+    )
+    assert len(cases) == 12
+    for message, status in cases:
+        response = http.post("/chat", json={"message": message})
+        assert response.json()["status"] == status, message
+        assert not response.json()["citations"]
+        assert response.headers["cache-control"] == "no-store"
+        if status == "abstained":
+            assert "ticket" in response.json()["answer"]
+    backend.redact.assert_not_called()
+    backend.retrieve.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"message": " "},
+        {"message": "x" * 1001},
+        {"message": "Setu Family", "customer_id": "SECRET"},
+        {"message": {"secret": "SECRET"}},
+    ],
+)
+def test_invalid_body(client, body):
+    http, backend = client
+    response = http.post("/chat", json=body)
+    assert response.status_code == 422 and "SECRET" not in response.text
+    backend.redact.assert_not_called()
+
+
+def test_masking_and_comparison(client):
+    http, backend = client
+    backend.redact.side_effect = lambda q: q.replace("Ada", "[REDACTED]")
+    clauses = [
+        c
+        for c in load_chunks()
+        if c.plan_id in {"SENIOR", "FAMILY"} and c.section == "6"
+    ]
+    backend.retrieve.return_value = {
+        (c.plan_id, c.version): Evidence((c,), ()) for c in clauses
+    }
+    backend.router.generate.return_value = (
+        json.dumps(
+            {"status": "answered", "answer": ["30%", "10%"], "citation_ids": [2, 1]}
+        ),
+        None,
+    )
+    response = http.post(
+        "/chat",
+        json={
+            "message": "Ada ada@example.org 9876543210 Compare Family and Senior co-pay"
+        },
+    )
+    assert "ada@example.org" not in backend.redact.call_args.args[0]
+    assert "9876543210" not in backend.redact.call_args.args[0]
+    question = backend.retrieve.call_args.args[0]
+    assert "Ada" not in question and "[REDACTED]" in question
+    assert json.loads(backend.router.generate.call_args.args[1])["question"] == question
+    data = response.json()
+    assert data["status"] == "answered"
+    assert [(c["plan_id"], c["section"]) for c in data["citations"]] == [
+        ("FAMILY", "6"),
+        ("SENIOR", "6"),
+    ]
+    assert "10%" in data["rows"][0]["text"] and "30%" in data["rows"][1]["text"]
+    assert "Ada" not in response.text
+
+
+def test_failure_no_leak(client):
+    http, backend = client
+    backend.redact.side_effect = ValueError("SECRET")
+    response = http.post("/chat", json={"message": "Setu Basic sum insured?"})
+    assert response.status_code == 503 and "SECRET" not in response.text
+    backend.retrieve.assert_not_called()
+    backend.redact.side_effect = lambda text: text
+    backend.retrieve.side_effect = ModelError("SECRET")
+    assert (
+        http.post("/chat", json={"message": "Setu Basic sum insured?"}).status_code
+        == 503
+    )
+
+
+def test_detector_bounds():
+    assert (
+        mask_entities(
+            "abcdef",
+            [{"BeginOffset": 1, "EndOffset": 4}, {"BeginOffset": 2, "EndOffset": 5}],
+        )
+        == "a[REDACTED]f"
+    )
+    with pytest.raises(ValueError):
+        mask_entities("text", [{"BeginOffset": 0, "EndOffset": 42}])
+
+
+@pytest.mark.skipif(os.getenv("TEST_PGVECTOR") != "1", reason="requires local database")
+def test_full_chat(monkeypatch):
+    from evals.challenge import cached_queries
+    from evals.questions import cases
+
+    row, vector = next(cached_queries(cases()[:1]))
+    monkeypatch.setenv("CHAT_ENABLED", "true")
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("LLM_PROVIDER", "bedrock")
+    monkeypatch.setenv("LLM_ROUTES", "{}")
+    calls = []
+
+    def fake(cmd, **kwargs):
+        calls.append(cmd[2])
+        assert kwargs["env"]["AWS_MAX_ATTEMPTS"] == "1"
+        if cmd[2] == "detect-pii-entities":
+            return SimpleNamespace(stdout=b'{"Entities":[]}')
+        if cmd[2] == "invoke-model":
+            Path(cmd[-1]).write_text(
+                json.dumps({"embedding": vector, "inputTextTokenCount": 10})
+            )
+            return SimpleNamespace(returncode=0)
+        assert cmd[2] == "converse"
+        request = json.loads(
+            Path(
+                cmd[cmd.index("--cli-input-json") + 1].removeprefix("file://")
+            ).read_text()
+        )
+        sources = json.loads(request["messages"][0]["content"][0]["text"])["sources"]
+        raw = json.dumps(
+            {"status": "answered", "answer": [sources[0]["text"]], "citation_ids": [1]}
+        )
+        return SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps(
+                {
+                    "stopReason": "end_turn",
+                    "usage": {"inputTokens": 9, "outputTokens": 8},
+                    "output": {"message": {"content": [{"text": raw}]}},
+                }
+            ),
+        )
+
+    monkeypatch.setattr("subprocess.run", fake)
+    monkeypatch.setattr("app.llm.bedrock.record", lambda data: None)
+    with TestClient(app) as http:
+        data = http.post("/chat", json={"message": row["question"]}).json()
+    assert calls == ["detect-pii-entities", "invoke-model", "converse"]
+    assert data["citations"][0]["section"] == "3" and "300,000" in data["answer"]
+
+
+def test_masking_cannot_change_plan(client):
+    http, backend = client
+    backend.redact.side_effect = lambda q: q.replace("Family", "Senior")
+    data = http.post("/chat", json={"message": "Setu Family room rent?"}).json()
+    assert data["status"] == "clarification"
+    backend.retrieve.assert_not_called()
+
+
+def test_no_unverified_output(client):
+    http, backend = client
+    clause = next(
+        c for c in load_chunks() if c.plan_id == "FAMILY" and c.section == "6"
+    )
+    backend.retrieve.return_value = {("FAMILY", "1.0"): Evidence((clause,), ())}
+    backend.router.generate.return_value = (
+        '{"status":"answered","answer":["60%"],"citation_ids":[1]}',
+        None,
+    )
+    data = http.post("/chat", json={"message": "Setu Family co-pay?"}).json()
+    assert data["status"] == "abstained" and "60%" not in data["answer"]
+    assert not data["citations"]
+
+
+def test_location_cites_public_section(client):
+    http, backend = client
+    clause = next(
+        c for c in load_chunks() if c.plan_id == "SENIOR" and c.clause_id == "7.5"
+    )
+    backend.retrieve.return_value = {("SENIOR", "1.0"): Evidence((clause,), ())}
+    data = http.post(
+        "/chat", json={"message": "Does Setu Senior cover surgery in Dubai?"}
+    ).json()
+    assert data["status"] == "answered"
+    assert data["citations"][0]["section"] == "7"
+    assert data["citations"][0]["excerpt"] == "treatment outside India"
+    backend.router.generate.assert_not_called()
