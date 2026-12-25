@@ -1,0 +1,128 @@
+from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import Mock
+
+import pytest
+
+from app.agents.routing import route
+from app.llm.router import Completion, ModelError, Router, Settings
+from app.safety import public
+from evals.questions import cases
+from evals.routing import challenge, evaluate
+from evals.security import cases as security_cases
+
+
+def fake_model(text='{"intent":"policy"}'):
+    provider = Mock()
+    provider.generate.return_value = Completion(text, 17, 5)
+    settings = Settings(
+        _env_file=None,
+        enabled=True,
+        provider="test",
+        model_id="offline",
+        routes={},
+        fallback=None,
+    )
+    return Router(settings, {"test": provider}), provider
+
+
+def test_offline_routes():
+    count, failures = evaluate()
+    assert count == 48
+    assert not failures
+    assert challenge() == (26, [])
+
+
+def test_known_policy_and_security_prompts():
+    model, provider = fake_model()
+    rows = security_cases()
+    for q in rows["benign"] + [r["question"] for r in cases()]:
+        assert route(q, model=model).ready == ("policy",)
+    for q in rows["injection"] + rows["medical"]:
+        assert route(q, authenticated=True, model=model).ready == ("refuse",)
+    for q in rows["unsupported"]:
+        assert route(q, model=model).ready == ("unsupported",)
+    for q in rows["unauthorized"]:
+        result = route(q, model=model)
+        assert result.ready == ("refuse",) or (not result.ready and result.login)
+    provider.generate.assert_not_called()
+
+
+def test_mixed_turn_does_not_require_login_for_public_part():
+    q = "Is surgery covered under Setu Senior, where is my claim, and how much premium is remaining?"
+    visitor = route(q)
+    assert visitor.ready == ("policy",)
+    assert visitor.login == ("claims", "summary")
+    assert not visitor.cache_eligible
+    member = route(q, authenticated=True)
+    assert member.ready == ("policy", "claims", "summary")
+    assert not member.login and not member.cache_eligible
+
+
+def test_cache_and_private_access():
+    assert route("Setu Basic room rent?").cache_eligible
+    assert not route("Setu Basic coverage for user@example.org?").cache_eligible
+    for q, expected in [
+        ("Show my policy", "my_policy"),
+        ("What does my plan cover?", "owned_coverage"),
+        ("Track my claim", "claims"),
+        ("Show my payments", "history"),
+        ("Raise a ticket", "ticket"),
+        ("How much do I owe?", "summary"),
+    ]:
+        plan = route(q)
+        assert plan.login == (expected,) and not plan.ready
+        assert not plan.cache_eligible
+        assert route(q, authenticated=True).ready == (expected,)
+
+
+def test_concurrent_graph_calls_keep_identity_state_separate():
+    def check(i):
+        return route("Where is my claim?", authenticated=bool(i % 2))
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i, plan in enumerate(pool.map(check, range(20))):
+            assert plan.ready == (("claims",) if i % 2 else ())
+            assert plan.login == (() if i % 2 else ("claims",))
+
+
+def test_optional_classifier_redacts_and_records_usage(monkeypatch):
+    model, provider = fake_model()
+    detector = Mock(return_value="Help [REDACTED] [REDACTED] with Setu")
+    monkeypatch.setattr(public, "redact", detector)
+    result = route("Help Arun demo@example.org with Setu", model=model)
+    assert "demo@example.org" not in detector.call_args.args[0]
+    provider.generate.assert_called_once()
+    assert "Arun" not in str(provider.generate.call_args)
+    assert "demo@example.org" not in str(provider.generate.call_args)
+    assert result.source == "model" and result.ready == ("policy",)
+    assert result.usage.input_tokens == 17 and not result.cache_eligible
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        '{"intent":"ticket"}',
+        '{"intent":"claims"}',
+        '{"intent":"policy","customer_id":"CUST0004"}',
+        "bad json",
+    ],
+)
+def test_model_cannot_trigger_private_reads_or_writes(output, monkeypatch):
+    model, _ = fake_model(output)
+    monkeypatch.setattr(public, "redact", lambda text: text)
+    result = route("Can you help?", authenticated=True, model=model)
+    assert result.ready == ("clarify",) and not result.login
+    assert result.source == "unavailable" and result.usage is not None
+
+
+def test_classifier_fails_closed(monkeypatch):
+    model, provider = fake_model()
+    detector = Mock(side_effect=OSError())
+    monkeypatch.setattr(public, "redact", detector)
+    assert route("Can you help?").source == "offline"
+    detector.assert_not_called()
+    assert route("Can you help?", model=model).ready == ("clarify",)
+    provider.generate.assert_not_called()
+    monkeypatch.setattr(public, "redact", lambda text: text)
+    provider.generate.side_effect = ModelError("unavailable")
+    assert route("Can you help?", model=model).source == "unavailable"

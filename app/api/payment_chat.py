@@ -12,6 +12,7 @@ SUMMARY = re.compile(
     r"|how (?:many (?:more )?instalments (?:do i have|are there) (?:remaining|left)|much (?:do i (?:need to pay|owe)|is (?:due|outstanding|left)|have i paid|should i pay))"
     r"|what(?: is|'s) (?:the |my )?(?:amount (?:need |needed )?to be paid|amount i need to pay|outstanding (?:premium|balance)|next (?:instalment|payment)|amount due|remaining balance)"
     r"|when is my next (?:payment|instalment)(?: due)?"
+    r"|how much (?:of my |of the )?premium is (?:remaining|left|due|outstanding)"
     r"|have i missed any payments"
 )
 PRIVATE = re.compile(

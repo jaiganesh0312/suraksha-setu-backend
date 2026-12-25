@@ -30,6 +30,37 @@ The login and account routes below are disabled by default. Try them at `/docs`.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Personal premium balances and transactions require login. Public policy questions remain anonymous. No AWS calls are needed for the customer endpoints.
 
+## LangGraph intent planning (Week 5.1–5.2)
+
+Run `uv sync --locked`, then `uv run python -m evals.routing` and `uv run python -m pytest tests/test_routing.py`. No account, database or AWS access is required for these checks.
+
+The internal `app.agents.routing.route` function returns a plan for one message. The existing HTTP chat handler still uses its own routes. The planner does not call tools, answer questions, create tickets or persist conversation state.
+
+```python
+from app.agents.routing import route
+
+plan = route("What does Setu Basic cover, and where is my claim?")
+assert plan.ready == ("policy",)
+assert plan.login == ("claims",)
+assert not plan.cache_eligible
+```
+
+Only backend code that has verified the session may pass `authenticated=True`. Each downstream tool must still check ownership. The graph separates actions available now from those requiring login. The cache flag is a preliminary eligibility check only. A cache implementation must still check that the entire turn is public and use a redacted, plan- and version-scoped key.
+
+| Intent | Intended handling in the next phase |
+| --- | --- |
+| policy | Retrieve and cite public wording |
+| my_policy / owned_coverage | Read the owned policy and, for coverage, resolve the wording version before retrieval |
+| claims | Read live claim status |
+| summary / history | Read the premium schedule or transaction history |
+| ticket | Handle an explicit support request |
+| advisor | Compare plans and calculate eligibility and premiums in code |
+| clarify / unsupported / refuse | Request details, explain a limitation or decline an unsafe request |
+
+Rules handle clear requests and split independent intents. An ambiguous single request defaults to clarification. Passing an enabled model router explicitly opts into Comprehend after local masking and then the configured `intent` model. Only public classification labels are accepted. Malformed output and provider failure lead to clarification. The model cannot supply a customer ID, authorize a read or create a ticket.
+
+The offline regression set checks exact ordered intents on 48 examples with a simulated signed-in state. A second check uses the 26 retrieval questions in `eval_hard.json` to check public routing. Both sets informed tuning. These scores measure routing only. Tests also cover anonymous access, security prompts, concurrent invocations and simulated classifier failures.
+
 ## Local MCP tools
 
 Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add the ticket and payment tables to an existing local database. Enable local mock login as above. FastAPI hosts the stateless Streamable HTTP endpoint at `http://127.0.0.1:8000/mcp`. Use a trusted local MCP client and pass the same bearer token on every POST, including initialization and discovery. Keep tokens outside tool arguments, prompts and logs.
