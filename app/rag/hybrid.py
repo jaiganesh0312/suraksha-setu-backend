@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from app.rag.chunk import PolicyChunk
 from app.rag.embed import MODEL
+from app.rag.location import overseas
 from app.rag.resolver import resolve_plans, retrieve
 
 SYNONYMS = {
@@ -47,40 +48,6 @@ def fuse(*rankings):
         for rank, label in enumerate(dict.fromkeys(ranking), 1):
             weights[label] += 1 / (60 + rank)
     return sorted(weights, key=weights.get, reverse=True)
-
-
-# Explicit, conservative location cues for the fictional India-only wordings.
-# These select evidence only. They do not decide whether treatment qualifies.
-FOREIGN = re.compile(
-    r"\b(?:in|to|at)\s+(?:the\s+)?(?:singapore|nepal|thailand|malaysia|sri lanka|"
-    r"bangladesh|bhutan|dubai|uae|united arab emirates|united states|usa|uk|"
-    r"united kingdom|canada|australia|germany|france|japan|china)\b",
-    re.IGNORECASE,
-)
-CARE = re.compile(
-    r"\b(?:surgery|treatment|treated|care|hospital\w*|admitted|operation|dialysis|chemotherapy)\b",
-    re.IGNORECASE,
-)
-
-
-SITE_PREFIX = re.compile(
-    r"\b(?:surgery|treatment|treated|care|hospital\w*|admitted|operation|dialysis|chemotherapy)(?: (?:carried out|performed|received))?\s+$",
-    re.IGNORECASE,
-)
-
-
-def foreign_site(question):
-    for match in FOREIGN.finditer(question):
-        if SITE_PREFIX.search(question[: match.start()]):
-            return match
-    return None
-
-
-def overseas(question):
-    return bool(
-        re.search(r"\b(?:abroad|overseas|outside india)\b", question, re.IGNORECASE)
-        or foreign_site(question)
-    )
 
 
 @dataclass(frozen=True)

@@ -42,7 +42,10 @@ def resolve_plans(question, catalog, *, owned=None):
         r"\bmy (?:old |previous |expired |current )?(?:policy|plan|coverage)\b", q
     )
     if (
-        personal
+        (
+            personal
+            and (not names or comparison or re.search(r"\b(old|previous|expired)\b", q))
+        )
         or (comparison and re.search(r"\bmine\b", q))
         or (not names and re.search(r"\b(my|mine|i|me)\b", q))
     ):

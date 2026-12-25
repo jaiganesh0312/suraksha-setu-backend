@@ -12,6 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
+from app.llm.public_rules import public_rule
 from app.llm.router import ModelError
 from app.rag import embed
 from app.rag.chunk import load_chunks
@@ -46,6 +47,7 @@ class Citation(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    path: str = "guard"
     status: Literal["answered", "clarification", "refused", "abstained"]
     answer: str
     citations: list[Citation] = Field(default_factory=list)
@@ -65,8 +67,11 @@ class ChatService:
     def redact(self, text):
         return public.redact(text)
 
+    def embed_query(self, text):
+        return embed.invoke(text)
+
     def retrieve(self, text):
-        result = embed.invoke(text)
+        result = self.embed_query(text)
         embed.validate(result)
         with connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
@@ -124,25 +129,35 @@ def chat(
         scopes = resolve_plans(masked, catalog())
         if not backend.enabled:
             raise unavailable()
-        question = backend.redact(masked)
-        if decision := guard(question):
-            return decision
-        if resolve_plans(question, catalog()) != scopes:
-            raise ClarificationRequired("Plan changed during masking")
-        groups = backend.retrieve(question)
-        if set(groups) != set(scopes):
-            raise unavailable()
-        answer = answer_from_evidence(backend.router, question, groups)
+        answer = (
+            public_rule(masked, scopes[0], load_chunks()) if len(scopes) == 1 else None
+        )
+        if answer is None:
+            question = backend.redact(masked)
+            if decision := guard(question):
+                return decision
+            if resolve_plans(question, catalog()) != scopes:
+                raise ClarificationRequired("Plan changed during masking")
+            groups = backend.retrieve(question)
+            if set(groups) != set(scopes):
+                raise unavailable()
+            answer = answer_from_evidence(backend.router, question, groups)
+        route = (
+            "generation"
+            if answer.usage or answer.outcome == "generation_stopped"
+            else "rule"
+        )
         if answer.outcome == "clarification":
-            return ChatResponse(status="clarification", answer=answer.text)
+            return ChatResponse(status="clarification", answer=answer.text, path=route)
         if answer.abstained:
-            return ChatResponse(status="abstained", answer=answer.text)
+            return ChatResponse(status="abstained", answer=answer.text, path=route)
         if not answer.evidence or any(
             (c.plan_id, c.version) not in scopes for c in answer.evidence
         ):
             raise unavailable()
         return ChatResponse(
             status="answered",
+            path=route,
             answer=answer.text,
             rows=list(answer.rows),
             citations=[

@@ -8,7 +8,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.rag.chunk import PolicyChunk
-from app.rag.hybrid import Evidence, foreign_site, hybrid_search, overseas
+from app.rag.hybrid import Evidence, hybrid_search, overseas
+from app.rag.location import treatment_site
+from app.safety.public import UNSUPPORTED
 
 from .facts import verified_text
 from .router import IncompleteResponse, Router, Usage
@@ -157,12 +159,10 @@ def validate_response(raw, usage, question, sources, groups):
 
 def location_rule(question, sources):
     """Only handle an unambiguous treatment site with a matching exclusion."""
-    local = re.search(
-        r"\b(?:surgery|treatment|operation) in (Bengaluru|Bangalore|Mumbai|Delhi|Chennai|India)[?.! ]*$",
-        question,
-        re.IGNORECASE,
-    )
-    if local:
+    site = treatment_site(question)
+    if not site:
+        return None
+    if site.region == "domestic":
         for c in sources:
             if (
                 c.section == "7"
@@ -185,16 +185,7 @@ def location_rule(question, sources):
             "clarification",
             "domestic_procedure",
         )
-    match = foreign_site(question)
-    if (
-        not match
-        and re.search(
-            r"\b(?:surgery|treatment|operation) (?:here|in [\w -]+)[?.! ]*$",
-            question,
-            re.IGNORECASE,
-        )
-        and not overseas(question)
-    ):
+    if site.region == "unknown":
         return PolicyAnswer(
             "In which country will you receive treatment?",
             (),
@@ -203,18 +194,9 @@ def location_rule(question, sources):
             "clarification",
             "unknown_treatment_site",
         )
-    if not match or not re.fullmatch(r"[?.! ]*", question[match.end() :]):
-        return None
-    prefix = question[: match.start()]
-    if re.search(
-        r"\b(?:not|never|except|or|and|ignore|instead|claim|approve)\b",
-        prefix,
-        re.IGNORECASE,
-    ):
-        return None
     for c in sources:
         if c.section == "7" and c.text.strip().casefold() == "treatment outside india":
-            place = re.sub(r"^(?:in|at|to)\s+", "", match[0], flags=re.IGNORECASE)
+            place = site.place
             return PolicyAnswer(
                 f"{place} is outside India. {c.plan_name} excludes treatment outside India ({c.citation}).",
                 (c.citation,),
@@ -232,9 +214,7 @@ def answer_from_evidence(
 ) -> PolicyAnswer:
     if not groups or any(not group.ranked for group in groups.values()):
         return abstain("no_evidence", "empty_scope")
-    if re.search(
-        r"\b(?:pets?|veterinary|laptop|hotel|flights?)\b", question, re.IGNORECASE
-    ):
+    if UNSUPPORTED.search(question):
         return abstain("out_of_scope", "unsupported_topic")
     sources = []
     for scope, group in groups.items():
