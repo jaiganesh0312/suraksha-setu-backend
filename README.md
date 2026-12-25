@@ -146,3 +146,15 @@ Call `app.rag.hybrid.hybrid_search(conn, question, vector, catalog, owned=None)`
 Search combines up to 100 dense candidates with PostgreSQL full-text matches per plan via reciprocal rank fusion. Benefit questions can add waiting or co-payment rules. Overseas wording or a care term with a recognized destination can add the treatment-outside-India exclusion. These cues are limited English patterns for this corpus. They can miss locations or references and cannot establish eligibility.
 
 Run `uv run python -m evals.hybrid` offline using the cached query sets. On the 26 challenge queries, mean Recall@1 was 74.36% and Recall@3 was 96.15% (25 complete). The Singapore surgery question needed a fourth supporting clause. After expansion all 26 had complete evidence at 286.3 estimated tokens on average. The original 36 had 100% recall at both depths. The Singapore example informed the rules, so evaluate unseen locations separately. These metrics exclude response generation and safety behavior.
+
+### Configurable policy generation
+
+The internal entry point is `app.llm.policy.answer_policy(conn, router, redacted_question, vector, catalog)`. Use `app.llm.bedrock.configured_router()` to read local settings. Supply only redacted text and its matching Titan vector. No public chat endpoint or PII detector is enabled by this module.
+
+Generation is off by default. Copy individual settings from .env.example to your local environment. Setting LLM_ENABLED=true permits billable requests. LLM_MODEL_ID selects a Bedrock Converse model compatible with system messages, temperature and text output. Changing it does not affect Titan vectors. Other providers require a generate adapter registered in Router. Test response formatting and account/region availability before switching.
+
+LLM_ROUTES can map policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
+
+The model selects source IDs. The backend renders exact excerpts with plan, version, section and heading. Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. This validates source identity, not semantic completeness. Provider errors raise ModelError. No ticket is created automatically.
+
+For controlled comparisons, evals.generation.compare_models takes reviewed cached rows, named routers without fallback and an explicit max_calls budget (default zero). It retrieves once per question and yields answers with usage for review. Live calls can incur charges.
