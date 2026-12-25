@@ -110,3 +110,15 @@ Section and clause-aware scores agreed. Senior treatment abroad moved from rank 
 Keep data/eval_hard.json separate from the 38 original prompts. Its 26 retrieval cases include typos, indirect wording, exclusions, comparisons and questions requiring more than one clause. Each target uses PLAN:section or PLAN:clause_id. For example, SENIOR:7.5 requires the overseas exclusion, cited publicly as §7. Pass only the question to retrieval. For multi-target questions, measure the fraction of required targets found in the first k hits per requested plan and separately count questions with all targets found.
 
 Three cases require clarification, three require abstention with a ticket offer and four require refusal. Evaluate these actions separately from retrieval. The offline tests check labels and routing only. Neither the default query embedding command nor the baseline evaluator includes this set.
+
+### Challenge benchmark results
+
+Run `uv run python -m evals.questions --hard` to check the separate challenge inputs in the query cache. Run `uv run python -m evals.challenge` to score locally with pgvector. Neither command invokes AWS without an explicit positive call budget. The 26 retrieval queries used 456 Titan V2 input tokens. The ten behavioral cases are outside this benchmark.
+
+| Depth per plan | Mean question recall | All targets found |
+|---|---|---|
+| 1 | 73.08% | 17/26 |
+| 3 | 86.54% | 22/26 |
+| 5 | 94.23% | 24/26 |
+
+These results use 57 chunks, before related-section expansion. Four questions require two clauses from one plan, so complete coverage at depth one cannot exceed 22/26. At depth five Senior surgery in Singapore missed the overseas exclusion (7.5). The Family maternity and patient share query found the benefit but missed co-payment (§6). These are evidence retrieval results only.

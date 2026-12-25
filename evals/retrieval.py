@@ -28,7 +28,7 @@ def evidence_rank(hits, target, question):
     return 0
 
 
-def evaluate(conn, *, split_exclusions=True):
+def checked_catalog(conn, *, split_exclusions=True):
     chunks = load_chunks(split_exclusions=split_exclusions)
     plans = {c.plan_name: (c.plan_id, c.version) for c in chunks}
     expected = {
@@ -42,6 +42,11 @@ def evaluate(conn, *, split_exclusions=True):
     )
     if stored != expected:
         raise ValueError("Database differs from policy snapshot")
+    return plans
+
+
+def evaluate(conn, *, split_exclusions=True):
+    plans = checked_catalog(conn, split_exclusions=split_exclusions)
     for probe in all_cases():
         if probe["section"] in ("none", "security"):
             try:
