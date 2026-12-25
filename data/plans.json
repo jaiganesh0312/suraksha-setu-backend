@@ -1,0 +1,47 @@
+[
+  {
+    "id": "BASIC",
+    "name": "Setu Basic",
+    "si": 300000,
+    "base": 6000,
+    "room": "INR 3,000 per day",
+    "copay": 20,
+    "ped": 48,
+    "maternity": 0,
+    "ambulance": 1500,
+    "pre": 30,
+    "post": 60,
+    "min_age": 18,
+    "max_age": 60
+  },
+  {
+    "id": "FAMILY",
+    "name": "Setu Family",
+    "si": 1000000,
+    "base": 11000,
+    "room": "single private room",
+    "copay": 10,
+    "ped": 36,
+    "maternity": 50000,
+    "ambulance": 3000,
+    "pre": 60,
+    "post": 90,
+    "min_age": 18,
+    "max_age": 65
+  },
+  {
+    "id": "SENIOR",
+    "name": "Setu Senior",
+    "si": 500000,
+    "base": 22000,
+    "room": "INR 5,000 per day",
+    "copay": 30,
+    "ped": 24,
+    "maternity": 0,
+    "ambulance": 2500,
+    "pre": 30,
+    "post": 60,
+    "min_age": 50,
+    "max_age": 80
+  }
+]
