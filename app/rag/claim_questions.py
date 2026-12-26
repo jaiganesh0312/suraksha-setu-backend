@@ -13,6 +13,17 @@ _FILING = re.compile(
     r"(?=$|[?.!,;]| (?:if|for|after|when|under|on|with|in|because|due to|now|here|or|and)\b)",
     re.IGNORECASE,
 )
+# Identify the timing described by the customer, without classifying a named
+# illness. The account resolver replaces "my policy" with the verified plan.
+_PRIOR_CONDITION = re.compile(
+    r"\bpre[- ]?existing\b"
+    r"|\b(?:i (?:already )?had|diagnosed|treated|treatment|condition|illness|disease)\b"
+    r"(?![^?;.!]{0,100}\b(?:accident|injury|fracture|fall|crash)\b)"
+    r"[^?;.!]{0,100}\b(?:before|prior to) "
+    r"(?:(?:i |we )?(?:bought|purchased|buying|purchasing|took out|taking out|get|got) )?"
+    r"(?:(?:my|our|the|this|a) )?(?:current )?(?:policy|plan|coverage|cover|setu (?:basic|family|senior))\b",
+    re.IGNORECASE,
+)
 _ABROAD = re.compile(r"\b(?:abroad|overseas|outside india)\b", re.IGNORECASE)
 _PLACE = re.compile(
     r"\bin (?:the )?([a-z]+(?:[ -][a-z]+){0,3}?)(?=[,.!?;]|$| (?:under|and|but|can|could|while)\b)",
@@ -20,7 +31,9 @@ _PLACE = re.compile(
 )
 
 
-def claim_scenario(question: str) -> Literal["filing", "location"] | None:
+def claim_scenario(
+    question: str,
+) -> Literal["filing", "location", "preexisting"] | None:
     if not _FILING.search(question):
         return None
     if _ABROAD.search(question) or treatment_site(question):
@@ -33,7 +46,7 @@ def claim_scenario(question: str) -> Literal["filing", "location"] | None:
             return "location"
         if not place.casefold().startswith("setu ") and geographic_candidate(place):
             return "location"
-    return "filing"
+    return "preexisting" if _PRIOR_CONDITION.search(question) else "filing"
 
 
 def claim_treatment_region(question):

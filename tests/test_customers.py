@@ -453,6 +453,63 @@ def test_preexisting_terms_follow_verified_policy(client, monkeypatch, live):
     assert not cache.entries
 
 
+@pytest.mark.parametrize("live", [False, True])
+def test_prior_condition_claim_uses_one_verified_plan(client, monkeypatch, live):
+    from unittest.mock import Mock
+
+    from app.api import chat
+
+    http, _ = client
+    monkeypatch.setenv("LLM_ENABLED", str(live))
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", str(live))
+    monkeypatch.setattr(
+        chat.chat_runtime,
+        "allow_ai",
+        Mock(side_effect=AssertionError("Must stay local")),
+    )
+    cache = chat.chat_runtime.PublicCache()
+    monkeypatch.setattr(chat.chat_runtime, "cache", cache)
+    questions = (
+        "I had cancer before i purchased my policy plan so, when can i make a claim?",
+        "I was diagnosed with diabetes before my coverage started. When can I claim?",
+        "When can I claim for a pre-existing condition under my policy?",
+    )
+    for message in questions:
+        guest = http.post("/chat", json={"message": message}).json()
+        assert [(b["intent"], b["status"]) for b in guest["branches"]] == [
+            ("owned_coverage", "login")
+        ]
+        assert not guest["citations"]
+    for phone, plan, months in (
+        ("0000000083", "FAMILY", 36),
+        ("0000000081", "BASIC", 48),
+        ("0000000082", "SENIOR", 24),
+    ):
+        headers = login(client, phone)
+        for message in questions:
+            result = http.post(
+                "/chat",
+                headers=headers,
+                json={
+                    "message": message,
+                    "plan_context": "Setu Basic",
+                    "benefit_context": "maternity",
+                },
+            ).json()
+            assert result["status"] == "answered" and result["path"] == "rule"
+            assert not result["branches"]
+            assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+                (plan, "1"),
+                (plan, "5"),
+                (plan, "8"),
+            ]
+            assert f"{months} months of continuous cover" in result["answer"]
+            assert "within 30 days of discharge" in result["answer"]
+            assert "accident" not in result["answer"]
+            assert all(c["excerpt"] in result["answer"] for c in result["citations"])
+    assert not cache.entries
+
+
 def test_next_installment_after_coverage_question(client, snapshot, monkeypatch):
     from unittest.mock import Mock
 

@@ -86,6 +86,12 @@ class Question(BaseModel):
             or (
                 preexisting_question(text) and re.search(r"\bmy\b", text, re.IGNORECASE)
             )
+            or (
+                claim_scenario(text)
+                and re.search(
+                    r"\bmy (?:current )?(?:policy|plan|coverage)\b", text, re.IGNORECASE
+                )
+            )
         ):
             return text
         if self.benefit_context:
@@ -566,7 +572,7 @@ def suggested_section(text, plans):
     return SUGGESTIONS.get(q + "?")
 
 
-def preexisting_answer(clauses):
+def preexisting_answer(clauses, *, filing=False):
     # Both sections contain unrelated rules. Quote only the complete disease
     # definition and the continuous-cover requirement from each selected plan.
     prefixes = {
@@ -576,6 +582,10 @@ def preexisting_answer(clauses):
     passages = {}
     citations = []
     for clause in clauses:
+        if clause.section == "8":
+            passages.setdefault(("8", clause.text), []).append(clause.plan_name)
+            citations.append(citation(clause))
+            continue
         lines = [
             line
             for line in clause.text.splitlines()
@@ -589,13 +599,26 @@ def preexisting_answer(clauses):
         excerpt = lines[0]
         passages.setdefault((clause.section, excerpt), []).append(clause.plan_name)
         citations.append(citation(clause).model_copy(update={"excerpt": excerpt}))
+    paragraphs = [
+        f"{', '.join(names)} (§{section})\n{excerpt}"
+        for (section, excerpt), names in passages.items()
+        if section != "8"
+    ]
+    if filing:
+        paragraphs.append(
+            "The waiting period concerns coverage for the condition. "
+            "I can’t confirm your exact eligibility date or whether a claim will be approved. "
+            "If you’ve already received care, check the filing deadlines now."
+        )
+        paragraphs.extend(
+            f"How to file · {', '.join(names)} (§8)\n{excerpt}"
+            for (section, excerpt), names in passages.items()
+            if section == "8"
+        )
     return ChatResponse(
         status="answered",
         path="rule",
-        answer="\n\n".join(
-            f"{', '.join(names)} (§{section})\n{excerpt}"
-            for (section, excerpt), names in passages.items()
-        ),
+        answer="\n\n".join(paragraphs),
         citations=citations,
     )
 
@@ -695,6 +718,8 @@ def policy_answer(text, backend, *, expected=None):
             return filing_answer(scopes)
         if scenario == "location":
             return location_claim_answer(masked, scopes)
+        if scenario == "preexisting":
+            sections = ("1", "5", "8")
         if sections:
             clauses = [
                 c
@@ -705,8 +730,8 @@ def policy_answer(text, backend, *, expected=None):
                 (*scope, section) for scope in scopes for section in sections
             }:
                 raise unavailable()
-            if sections == ("1", "5"):
-                return preexisting_answer(clauses)
+            if sections == ("1", "5") or scenario == "preexisting":
+                return preexisting_answer(clauses, filing=scenario == "preexisting")
             if len(sections) > 1:
                 return ChatResponse(
                     status="answered",

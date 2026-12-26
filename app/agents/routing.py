@@ -238,7 +238,7 @@ def split_request(text: str):
         if parts and claim_scenario(part):
             label, previous = parts[-1]
             if label in {None, "unsupported"} or (
-                label == "policy"
+                label in {"policy", "owned_coverage"}
                 and re.match(
                     r"^(?:setu \w+: )?(?:if |i\b|my |we |our )", previous, re.IGNORECASE
                 )
