@@ -8,3 +8,4 @@ def disable_live_chat(monkeypatch):
     monkeypatch.setenv("LLM_ENABLED", "false")
     monkeypatch.setenv("CHAT_ENABLED", "true")
     monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "false")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ALL_REQUESTS", "false")

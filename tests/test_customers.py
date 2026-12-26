@@ -510,6 +510,60 @@ def test_prior_condition_claim_uses_one_verified_plan(client, monkeypatch, live)
     assert not cache.entries
 
 
+@pytest.mark.parametrize("all_requests", [False, True])
+def test_hosted_coverage_resolves_implicit_plan_and_generates(
+    client, monkeypatch, all_requests
+):
+    import json
+    from unittest.mock import Mock
+
+    from app.api import chat
+    from app.llm.router import Completion
+    from app.rag.hybrid import Evidence
+
+    http, _ = client
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ALL_REQUESTS", str(all_requests))
+    monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: True)
+    monkeypatch.setattr(chat.public, "redact", lambda q: q)
+    clause = next(
+        c for c in chat.load_chunks() if (c.plan_id, c.section) == ("FAMILY", "4.3")
+    )
+    retrieve = Mock(return_value={("FAMILY", "1.0"): Evidence((clause,), ())})
+    monkeypatch.setattr(chat.ChatService, "retrieve", retrieve)
+    intent = Completion('{"intent":"owned_coverage"}', 40, 8)
+    generation = Completion(
+        json.dumps(
+            {"status": "answered", "answer": [clause.text], "citation_ids": [1]}
+        ),
+        90,
+        20,
+    )
+    model = Mock(side_effect=[intent, intent, generation, intent])
+    monkeypatch.setattr("app.llm.bedrock.Bedrock.generate", model)
+    question = "How much of Ambulance coverage includes in my plain?"
+    guest = http.post("/chat", json={"message": question}).json()
+    assert guest["branches"][0]["status"] == "login"
+    retrieve.assert_not_called()
+    member = login(client, "0000000083")
+    response = http.post("/chat", json={"message": question}, headers=member)
+    assert response.headers["x-chat-intent-source"] == "model"
+    result = response.json()
+    assert result["path"] == "generation" and clause.text in result["answer"]
+    assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+        ("FAMILY", "4.3")
+    ]
+    retrieve.assert_called_once_with(f"Setu Family: {question}")
+    assert json.loads(model.call_args_list[1].args[-1]) == {"question": question}
+    assert "POL0083" not in str(model.call_args_list)
+    previous = http.post(
+        "/chat", json={"message": "What did my former insurance cover?"}, headers=member
+    )
+    assert previous.json()["status"] == "clarification"
+    assert retrieve.call_count == 1
+
+
 def test_next_installment_after_coverage_question(client, snapshot, monkeypatch):
     from unittest.mock import Mock
 

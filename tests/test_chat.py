@@ -686,6 +686,29 @@ def test_shortcuts_bypass_paid_classification(monkeypatch):
             assert len(r.headers["x-request-id"]) == 32
 
 
+def test_classify_every_shortcut_before_answering(monkeypatch):
+    from app.llm.router import Completion
+
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ALL_REQUESTS", "true")
+    monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: True)
+    monkeypatch.setattr(chat.public, "redact", lambda q: q)
+    classify = Mock(return_value=Completion('{"intent":"policy"}', 20, 5))
+    monkeypatch.setattr("app.llm.bedrock.Bedrock.generate", classify)
+    with TestClient(app) as http:
+        message = "Does Setu Family cover an ambulance?"
+        for _ in range(2):
+            response = http.post("/chat", json={"message": message})
+            assert response.headers["x-chat-intent-source"] == "model"
+            assert response.json()["path"] == "rule"
+        assert classify.call_count == 2
+        monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: False)
+        response = http.post("/chat", json={"message": message})
+        assert response.headers["x-chat-intent-source"] == "fallback"
+        assert classify.call_count == 2
+
+
 def test_public_cache_skips_personal_queries_and_failed_answers(monkeypatch):
     cache = chat.chat_runtime.PublicCache()
     monkeypatch.setattr(chat.chat_runtime, "cache", cache)

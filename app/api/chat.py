@@ -40,6 +40,7 @@ class ChatSettings(BaseSettings):
     )
     enabled: bool = False
     intent_model_enabled: bool = False
+    intent_model_all_requests: bool = False
     member_ai_turns: int = Field(default=20, ge=0)
     guest_ai_turns: int = Field(default=40, ge=0)
 
@@ -190,6 +191,7 @@ class ChatService:
         self.intent_model = (
             self.router if self.enabled and settings.intent_model_enabled else None
         )
+        self.classify_all = settings.intent_model_all_requests
 
     def embed_query(self, text):
         return embed.invoke(text)
@@ -285,16 +287,22 @@ def chat(
     trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
     with trace.stage("routing"):
-        # Exact published questions never require hosted classification.
-        if suggested_sections(text, catalog()) or escalation.instructions(text):
+        classify_all = getattr(backend, "classify_all", False) is True
+        if not classify_all and (
+            suggested_sections(text, catalog()) or escalation.instructions(text)
+        ):
             classifier = None
         plan = routing.route(
             text,
             model=classifier if isinstance(classifier, Router) else None,
             redact=backend.redact,
+            classify_all=classify_all,
         )
         if plan.source == "unavailable":
             plan = routing.route(text)
+            response.headers["X-Chat-Intent-Source"] = "fallback"
+        else:
+            response.headers["X-Chat-Intent-Source"] = plan.source
 
     key = None
     result = None

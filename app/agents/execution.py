@@ -106,7 +106,15 @@ def owned_question(owner, text, catalog):
         flags=re.IGNORECASE,
     )
     if not n:
-        raise ClarificationRequired("Please select a verified historical policy.")
+        # Hosted intent classification can resolve an indirect or misspelled
+        # reference. Bind only the verified active plan, never a model-supplied ID.
+        if re.search(
+            r"\b(?:old|previous|prior|expired|former|historical|setu)\b",
+            text,
+            re.IGNORECASE,
+        ):
+            raise ClarificationRequired("Please select a verified policy.")
+        question = f"{p['plan_name']}: {text}"
     return question, scope
 
 
