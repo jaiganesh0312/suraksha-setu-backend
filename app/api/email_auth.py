@@ -119,10 +119,13 @@ def limit_requests(request: Request, body: Address) -> Address:
                 (hashlib.sha256(key.encode()).digest(),),
             ).fetchone()
             if count > limit:
+                seconds = max(1, retry)
+                minutes = (seconds + 59) // 60
+                wait = "one minute" if minutes == 1 else f"{minutes} minutes"
                 raise HTTPException(
                     429,
-                    "Too many code requests. Please try again later.",
-                    headers={"Retry-After": str(max(1, retry))},
+                    f"Too many code requests. Try again in {wait}.",
+                    headers={"Retry-After": str(seconds)},
                 )
     return body
 

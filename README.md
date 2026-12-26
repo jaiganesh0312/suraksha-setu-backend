@@ -419,4 +419,14 @@ Other addresses receive a random six-digit code via SMTP over TLS. Configure EMA
 
 Use `DEPLOYMENT_ENVIRONMENT=production` and `MOCK_AUTH_ENABLED=false` outside a private demo. Demo endpoints require mock authentication and a development or test environment. Production disables demo authentication, including the fixed OTP. The project has no production identity provider.
 
-Email OTP requests share a database-backed limit of 10 requests per client per ten minutes by default. Adjust `OTP_REQUESTS_PER_10_MINUTES` for a private test environment. Without a trusted proxy configuration the backend counts the connecting peer, so clients behind Next.js share its bucket. For separate IP buckets, set the same private `OTP_PROXY_SECRET` on the frontend server and backend. Set `TRUSTED_CLIENT_IP_HEADER` on the frontend server to a single IP header overwritten by a trusted ingress. Block direct access to the application servers and never trust a browser-supplied IP header.
+The backend checks two limits per ten-minute window. A rejected limit check consumes neither allowance. SMTP failures and attempts during the resend cooldown count toward both. Verification of an existing code remains available.
+
+| Scope | Default | Setting |
+| --- | ---: | --- |
+| Normalized email across all clients | 5 | `OTP_EMAIL_REQUESTS_PER_10_MINUTES` |
+| Connecting peer when no proxy secret is set | 300 | `OTP_SHARED_REQUESTS_PER_10_MINUTES` |
+| Client IP when a proxy secret is set | 10 | `OTP_REQUESTS_PER_10_MINUTES` |
+
+For local use leave `OTP_PROXY_SECRET` and `TRUSTED_CLIENT_IP_HEADER` unset. Next.js users share the higher peer allowance. Someone rotating email addresses could still exhaust it.
+
+For per-IP isolation set the same private `OTP_PROXY_SECRET` on both servers and set `TRUSTED_CLIENT_IP_HEADER` on Next.js to a single IP header overwritten by a trusted ingress. Block direct access to both application servers. With a secret configured, missing or invalid assertions use the stricter ten-request IP allowance against the connecting peer, so configure both servers together.
