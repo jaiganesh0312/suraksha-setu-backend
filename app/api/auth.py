@@ -19,6 +19,14 @@ from app.db.policies import connect
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     mock_auth_enabled: bool = False
+    deployment_environment: str = "development"
+
+    @property
+    def demo_enabled(self):
+        return self.mock_auth_enabled and self.deployment_environment in (
+            "development",
+            "test",
+        )
 
 
 class Phone(BaseModel):
@@ -31,7 +39,8 @@ class Verification(Phone):
 
 
 def demo_only(request: Request):
-    if not AuthSettings().mock_auth_enabled:
+    settings = AuthSettings()
+    if not settings.demo_enabled:
         raise HTTPException(404, "Demo login is disabled.")
     if request.query_params:
         raise HTTPException(422, "Query parameters are not accepted.")
@@ -183,7 +192,19 @@ def payment_summary(conn: DB, customer: Owner):
 
 @router.get("/me/payments/history")
 def payment_history(conn: DB, customer: Owner):
-    return {"payments": history_for(conn, customer)}
+    from psycopg.rows import dict_row
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        reviews = cur.execute(
+            """SELECT c.id AS reference, g.payment_id, g.amount_minor,
+            g.currency,g.received_at,g.status,g.reason,g.ticket_id,c.policy,s.name AS plan
+            FROM payment_captures g JOIN checkouts c ON c.id=g.checkout_id
+            LEFT JOIN plans s ON s.id=c.plan
+            WHERE c.customer_id=%s AND g.status IN ('review','refunded')
+            ORDER BY g.received_at DESC""",
+            (customer,),
+        ).fetchall()
+    return {"payments": history_for(conn, customer), "reviews": reviews}
 
 
 @router.get("/me/profile")
@@ -195,7 +216,7 @@ def profile(conn: DB, customer: Owner):
             "SELECT name,phone,city,email FROM customers WHERE id=%s", (customer,)
         ).fetchone()
         tickets = cur.execute(
-            "SELECT id,summary,status,created_at FROM tickets WHERE customer_id=%s ORDER BY created_at DESC",
+            "SELECT id,summary,status,created_at,topic,reference,description FROM tickets WHERE customer_id=%s ORDER BY created_at DESC",
             (customer,),
         ).fetchall()
     return {"member": member, "tickets": tickets}
@@ -237,9 +258,13 @@ def submit_ticket(body: SupportRequest, conn: DB, customer: Owner):
             ) records WHERE customer_id=%s AND id=%s""",
     }
     summary = labels[body.topic]
-    if body.reference:
-        if not conn.execute(queries[body.topic], (customer, body.reference)).fetchone():
-            raise HTTPException(404, "Select a record from your account.")
-        summary += " · " + body.reference
-    summary += " — " + " ".join(body.description.split())
-    return {"ticket": open_ticket(conn, customer, summary)}
+    if (
+        body.reference
+        and not conn.execute(queries[body.topic], (customer, body.reference)).fetchone()
+    ):
+        raise HTTPException(404, "Select a record from your account.")
+    return {
+        "ticket": open_ticket(
+            conn, customer, summary, body.reference, " ".join(body.description.split())
+        )
+    }

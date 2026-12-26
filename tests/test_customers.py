@@ -1020,6 +1020,7 @@ def test_billing_choices(
                 "payload": {
                     "payment": {
                         "entity": {
+                            "id": "pay_" + order["receipt"],
                             "order_id": order["order_id"],
                             "status": "captured",
                             "captured": True,
@@ -1046,7 +1047,17 @@ def test_billing_choices(
     another = buy(plan, "annual" if count > 1 else "monthly").json()
     assert capture(order).status_code == 200
     assert capture(order).status_code == 200
-    assert capture(another).status_code == 409
+    assert capture(another).json()["status"] == "review"
+    assert capture(another).json()["status"] == "review"
+    history = http.get("/me/payments/history", headers=headers).json()
+    assert len(history["payments"]) == 1
+    (review,) = history["reviews"]
+    assert (
+        review["reference"] == another["receipt"]
+        and review["amount_minor"] == another["amount"]
+    )
+    assert review["ticket_id"]
+    assert http.get("/me/checkout/pending", headers=headers).json()["pending"] == []
     assert buy(plan, "quarterly").status_code == 409
     assert buy("FAMILY" if plan != "FAMILY" else "BASIC", "annual").status_code == 200
     (summary,) = http.get("/me/payments/summary", headers=headers).json()["summaries"]
@@ -1122,3 +1133,252 @@ def test_public_catalog_uses_checkout_prices(client):
     ]
     conn.execute("UPDATE plans SET base=12000 WHERE id='FAMILY'")
     assert prices()["FAMILY"]["30"]["annual"] == 12000
+
+
+def test_email_throttle_is_per_client_and_production_disables_demos(
+    client, monkeypatch
+):
+    from app.api import email_auth
+
+    http, _ = client
+    sent = []
+    monkeypatch.setattr(email_auth, "deliver", lambda email, _code: sent.append(email))
+    monkeypatch.setenv("OTP_REQUESTS_PER_10_MINUTES", "2")
+    monkeypatch.setenv("OTP_PROXY_SECRET", "fixture")
+
+    def issue(n, headers=None):
+        return http.post(
+            "/auth/email/otp", json={"email": f"test{n}@example.org"}, headers=headers
+        )
+
+    assert issue(1).status_code == 202
+    assert issue(2).status_code == 202
+    assert issue(3, {"X-Setu-Client": "192.0.2.10"}).status_code == 429
+    assert len(sent) == 2
+    assert (
+        issue(4, {"X-Setu-Client": "192.0.2.10", "X-Setu-Proxy": "fixture"}).status_code
+        == 202
+    )
+    monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "production")
+    assert (
+        http.post("/auth/email/otp", json={"email": "user4@example.com"}).status_code
+        == 404
+    )
+    assert (
+        http.post(
+            "/auth/email/access",
+            json={"email": "user4@example.com", "mode": "login", "code": "123456"},
+        ).status_code
+        == 404
+    )
+
+
+def test_lookups_parallel_isolated_and_expire(client, monkeypatch):
+    from threading import Barrier
+
+    from app.api import checkout
+
+    http, conn = client
+    headers = login(client, "0000000004")
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_integration")
+    monkeypatch.setenv("RAZORPAY_KEY_SECRET", "fixture")
+    for i in range(13):
+        conn.execute(
+            """INSERT INTO checkouts (id, customer_id, policy,plan,installment,amount,link,url,gateway_key_hash,created_at)
+            VALUES(%s,'CUST0004','','BASIC',1,6000,%s,'',%s,now() - %s * interval '1 day')""",
+            (
+                str(i),
+                f"order_{i}",
+                checkout.key_hash(checkout.Gateway()),
+                int(i == 12) * 2,
+            ),
+        )
+    called = []
+    barrier = Barrier(6, timeout=3)
+
+    def lookup(_config, ref, *args):
+        called.append(ref)
+        if len(called) <= 12:
+            barrier.wait()
+        if ref == "1":
+            raise checkout.HTTPException(503, "Provider timeout")
+        return ref == "2"
+
+    monkeypatch.setattr(checkout, "gateway_paid", lookup)
+    result = http.get("/me/checkout/pending", headers=headers)
+    assert result.status_code == 200 and result.json()["unavailable"] == ["1"]
+    assert [p["reference"] for p in result.json()["pending"]] == ["2"]
+    assert len(called) == 12 and "12" not in called
+    assert (
+        http.get("/me/checkout/pending", headers=headers).json()["pending"]
+        == result.json()["pending"]
+    )
+    assert len(called) == 13 and called[-1] == "1"
+    conn.execute(
+        "UPDATE checkouts SET received_at=now()-interval '11 minutes' WHERE id='2'"
+    )
+    pending = http.get("/me/checkout/pending", headers=headers).json()["pending"][0]
+    assert pending["ticket"]
+    assert not conn.execute("SELECT paid FROM checkouts WHERE id='2'").fetchone()[0]
+
+
+def test_blocked_webhook_does_not_block_health(client, monkeypatch):
+    import hmac
+    import json
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic, sleep
+
+    from app.api import checkout
+
+    http, conn = client
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "fixture")
+    conn.execute("""INSERT INTO checkouts(id,customer_id,policy,plan,installment,amount,link,url)
+        VALUES('checklock','CUST0004','','BASIC',1,6000,'order_lock','')""")
+    event = {
+        "event": "order.paid",
+        "payload": {
+            "payment": {
+                "entity": {
+                    "id": "pay_lock",
+                    "order_id": "order_lock",
+                    "currency": "INR",
+                    "amount": 600000,
+                    "status": "captured",
+                    "captured": True,
+                }
+            }
+        },
+    }
+    raw = json.dumps(event).encode()
+    headers = {"X-Razorpay-Signature": hmac.new(b"fixture", raw, "sha256").hexdigest()}
+    started = Event()
+    original = checkout.check_overlap
+
+    def blocked(*args):
+        started.set()
+        return original(*args)
+
+    monkeypatch.setattr(checkout, "check_overlap", blocked)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        with connect() as locker:
+            locker.execute("SELECT pg_advisory_xact_lock(hashtext('CUST0004'))")
+            delivery = threads.submit(
+                http.post, "/webhooks/razorpay", content=raw, headers=headers
+            )
+            assert started.wait(3)
+            deadline = monotonic() + 3
+            while not locker.execute(
+                "SELECT 1 FROM pg_locks WHERE pid=%s AND locktype='advisory' AND NOT granted",
+                (conn.info.backend_pid,),
+            ).fetchone():
+                assert monotonic() < deadline
+                sleep(0.01)
+            then = monotonic()
+            assert (
+                threads.submit(http.get, "/health").result(timeout=2).status_code == 200
+            )
+            print(
+                "health during advisory lock (ms)",
+                round((monotonic() - then) * 1000, 1),
+            )
+            assert not delivery.done()
+        assert delivery.result(timeout=3).status_code == 200
+    event["event"] = "payment.captured"
+    raw = json.dumps(event).encode()
+    headers["X-Razorpay-Signature"] = hmac.new(b"fixture", raw, "sha256").hexdigest()
+    assert (
+        http.post("/webhooks/razorpay", content=raw, headers=headers).status_code == 200
+    )
+    assert conn.execute("SELECT count(*) FROM payment_captures").fetchone() == (1,)
+
+
+def test_gateway_io_outside_connection_and_revalidation(client, monkeypatch):
+    from app.api import checkout
+
+    http, conn = client
+    headers = login(client, "0009999888")
+    for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+        monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_fixture")
+    original = auth.connect
+    in_use = []
+
+    @contextmanager
+    def tracked():
+        with original() as db:
+            in_use.append(True)
+            try:
+                yield db
+            finally:
+                in_use.pop()
+
+    monkeypatch.setattr(auth, "connect", tracked)
+
+    def create(*_args):
+        assert not in_use
+        conn.execute("UPDATE plans SET base=9000 WHERE id='BASIC'")
+        return "order_race"
+
+    monkeypatch.setattr(checkout, "create_order", create)
+    response = http.post(
+        "/me/checkout", headers=headers, json={"plan": "BASIC", "age": 30}
+    )
+    assert response.status_code == 409
+    assert conn.execute("SELECT count(*) FROM checkouts").fetchone() == (0,)
+
+
+def test_retry_durable_signed_capture_after_interruption(client, monkeypatch):
+    import hmac
+    import json
+
+    from app.api import checkout
+
+    http, conn = client
+    headers = login(client, "0009999888")
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "fixture")
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "")
+    owner = conn.execute(
+        "SELECT id FROM customers WHERE phone='0009999888'"
+    ).fetchone()[0]
+    conn.execute(
+        """INSERT INTO checkouts(id,customer_id,policy,plan,installment,amount,link,url)
+        VALUES('receipt',%s,'','BASIC',1,6000,'order_retry','')""",
+        (owner,),
+    )
+    raw = json.dumps(
+        {
+            "event": "payment.captured",
+            "payload": {
+                "payment": {
+                    "entity": {
+                        "id": "pay_retry",
+                        "order_id": "order_retry",
+                        "currency": "INR",
+                        "amount": 600000,
+                        "status": "captured",
+                        "captured": True,
+                    }
+                }
+            },
+        }
+    ).encode()
+
+    def crash(_payment_id):
+        raise RuntimeError("simulated interruption")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(checkout, "allocate", crash)
+        with pytest.raises(RuntimeError, match="simulated interruption"):
+            checkout.process_webhook(
+                raw, hmac.new(b"fixture", raw, "sha256").hexdigest()
+            )
+    assert conn.execute("SELECT status FROM payment_captures").fetchone() == (
+        "received",
+    )
+    checkout.recover()
+    checkout.recover()
+    assert conn.execute("SELECT status FROM payment_captures").fetchone() == (
+        "applied",
+    )
+    history = http.get("/me/payments/history", headers=headers).json()
+    assert len(history["payments"]) == 1 and not history["reviews"]

@@ -5,12 +5,15 @@ import secrets
 import smtplib
 import ssl
 from email.message import EmailMessage
+from ipaddress import ip_address
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
-from app.api.auth import AuthSettings, DB, demo_only, digest
+
+from app.api import auth
+from app.api.auth import DB, AuthSettings, demo_only, digest
 
 router = APIRouter(prefix="/auth/email", dependencies=[Depends(demo_only)])
 DEMO_CODE = "123456"
@@ -21,6 +24,8 @@ class MailSettings(AuthSettings):
     email_pass: SecretStr = SecretStr("")
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = 465
+    otp_proxy_secret: SecretStr = SecretStr("")
+    otp_requests_per_10_minutes: int = Field(default=10, ge=1)
 
 
 class Address(BaseModel):
@@ -74,7 +79,38 @@ def fingerprint(code, salt):
     return hashlib.pbkdf2_hmac("sha256", code.encode(), salt, 200000)
 
 
-@router.post("/otp", status_code=202)
+def limit_requests(request: Request):
+    settings = MailSettings()
+    client = request.client.host if request.client else "unknown"
+    secret = settings.otp_proxy_secret.get_secret_value()
+    # Only a configured proxy that overwrites this header may assert client IP.
+    supplied = request.headers.get("x-setu-proxy", "")
+    if secret and secrets.compare_digest(secret.encode(), supplied.encode()):
+        try:
+            client = str(ip_address(request.headers.get("x-setu-client", "")))
+        except ValueError:
+            pass
+    fingerprint = hashlib.sha256(client.encode()).digest()
+    # A separate short transaction also counts SMTP failures and cooldowns.
+    with auth.connect() as conn:
+        conn.execute(
+            "DELETE FROM otp_limits WHERE window_start < now()-interval '10 minutes'"
+        )
+        count = conn.execute(
+            """INSERT INTO otp_limits(client_hash) VALUES(%s)
+            ON CONFLICT(client_hash) DO UPDATE SET requests=otp_limits.requests+1
+            RETURNING requests""",
+            (fingerprint,),
+        ).fetchone()[0]
+    if count > settings.otp_requests_per_10_minutes:
+        raise HTTPException(
+            429,
+            "Too many code requests. Try again in ten minutes.",
+            headers={"Retry-After": "600"},
+        )
+
+
+@router.post("/otp", status_code=202, dependencies=[Depends(limit_requests)])
 def issue(body: Address, conn: DB):
     demo = body.email.split("@")[-1] == "example.com"
     code = DEMO_CODE if demo else f"{secrets.randbelow(1000000):06d}"

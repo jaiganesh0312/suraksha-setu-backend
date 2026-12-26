@@ -218,7 +218,7 @@ def chat(
     if "my old policy" in text.casefold() and not plan.ready:
         return guard(text)
     owner = None
-    if plan.login and credentials and auth.AuthSettings().mock_auth_enabled:
+    if plan.login and credentials and auth.AuthSettings().demo_enabled:
         try:
             with auth.connect() as conn:
                 owner = auth.owner(conn, credentials)
@@ -353,6 +353,16 @@ def combine(plan, results):
     )
 
 
+# Exact public shortcuts can be answered from a complete section for every plan.
+SUGGESTIONS = {
+    "what are the exclusions?": "7",
+    "how do i file a claim?": "8",
+    "is maternity covered?": "4.5",
+    "what is the waiting period for pre-existing conditions?": "5",
+    "what is the room rent limit?": "4.1",
+}
+
+
 def policy_answer(text, backend, *, expected=None):
     if decision := guard(text):
         return decision
@@ -363,7 +373,7 @@ def policy_answer(text, backend, *, expected=None):
             if escalation.instructions(masked)
             else "11"
             if payment_chat.public_terms(masked)
-            else None
+            else SUGGESTIONS.get(masked.casefold())
         )
         plans = catalog()
         if section and not any(name.casefold() in masked.casefold() for name in plans):
@@ -381,9 +391,12 @@ def policy_answer(text, backend, *, expected=None):
             if {(c.plan_id, c.version) for c in clauses} != set(scopes):
                 raise unavailable()
             # An exact section lookup avoids paid inference for known wording.
-            by_text = {}
+            by_plan = {}
             for c in clauses:
-                by_text.setdefault(c.text, []).append(c.plan_name)
+                by_plan.setdefault(c.plan_name, []).append(c.text)
+            by_text = {}
+            for name, parts in by_plan.items():
+                by_text.setdefault("\n".join(parts), []).append(name)
             return ChatResponse(
                 status="answered",
                 path="rule",

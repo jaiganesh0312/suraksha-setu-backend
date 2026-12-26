@@ -8,6 +8,7 @@ dependencies = [
     "langgraph>=1,<2",
     "mcp>=1.30.0,<2",
     "psycopg>=3.2",
+    "psycopg-pool>=3.2,<4",
     "pydantic-settings>=2.16.4",
 ]
 

@@ -1,11 +1,14 @@
 """Import cached policy vectors and search one plan/version using exact cosine distance."""
 
+import atexit
 import json
 import os
 import sqlite3
 from pathlib import Path
+from threading import Lock
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import CACHE, MODEL, key, validate
@@ -13,11 +16,39 @@ from app.rag.embed import CACHE, MODEL, key, validate
 SOCKET = Path.home() / ".local/share/suraksha-setu"
 
 
+_pool = None
+_pool_lock = Lock()
+
+
+def close_pool():
+    global _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.close()
+            _pool = None
+
+
+atexit.register(close_pool)
+
+
 def connect():
-    dsn = os.getenv("SURAKSHA_DATABASE_URL")
-    if dsn:
-        return psycopg.connect(dsn)
-    return psycopg.connect(host=str(SOCKET), dbname="suraksha_setu")
+    """One lazy pool per process, with a bounded wait under load."""
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            dsn = os.getenv("SURAKSHA_DATABASE_URL") or psycopg.conninfo.make_conninfo(
+                host=str(SOCKET), dbname="suraksha_setu"
+            )
+            _pool = ConnectionPool(
+                dsn,
+                min_size=0,
+                max_size=12,
+                timeout=5,
+                max_waiting=48,
+                check=ConnectionPool.check_connection,
+                open=True,
+            )
+        return _pool.connection()
 
 
 def cached_rows(chunks, cache=CACHE / "vectors.sqlite3"):

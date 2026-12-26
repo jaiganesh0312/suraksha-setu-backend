@@ -394,3 +394,17 @@ def test_question_context_keeps_original_message(client):
             "/chat", json={"message": "How long?", key: "arbitrary text"}
         )
         assert response.status_code == 422
+
+
+@pytest.mark.parametrize("question,section", chat.SUGGESTIONS.items())
+def test_all_plan_suggestions(client, question, section):
+    http, backend = client
+    response = http.post("/chat", json={"message": question}).json()
+    assert response["status"] == "answered"
+    assert {c["plan_id"] for c in response["citations"]} == {
+        "BASIC",
+        "FAMILY",
+        "SENIOR",
+    }
+    assert {c["section"] for c in response["citations"]} == {section}
+    backend.retrieve.assert_not_called()

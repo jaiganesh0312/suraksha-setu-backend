@@ -14,6 +14,10 @@ from app.db.policies import connect
 DATA = Path(__file__).resolve().parents[2] / "data"
 
 
+def migrate(conn):
+    conn.execute(Path(__file__).with_name("operations.sql").read_text())
+
+
 def seed(conn):
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("""
@@ -64,6 +68,7 @@ def seed(conn):
         """)
         cur.execute(Path(__file__).with_name("email_auth.sql").read_text())
         cur.execute(Path(__file__).with_name("checkout_frequency.sql").read_text())
+        migrate(conn)
         for plan in json.loads((DATA / "plans.json").read_text()):
             cur.execute(
                 """INSERT INTO plans (id,name,si,base,rules)
@@ -126,27 +131,42 @@ def claims_for(conn, owner, claim_id=None):
         ).fetchall()
 
 
-def open_ticket(conn, owner, summary):
+def open_ticket(conn, owner, topic, reference="", description=""):
     from uuid import uuid4
+
+    summary = (
+        topic
+        + (" · " + reference if reference else "")
+        + (" — " + description if description else "")
+    )
 
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
-            INSERT INTO tickets (id,customer_id,summary) VALUES (%s,%s,%s)
+            INSERT INTO tickets (id,customer_id,summary,topic,reference,description) VALUES (%s,%s,%s,%s,%s,%s)
             ON CONFLICT (customer_id,summary) WHERE status='open'
             DO UPDATE SET summary=excluded.summary
-            RETURNING id, summary, status, created_at
+            RETURNING id, summary, status, created_at, topic, reference, description
         """,
-            (f"TKT{uuid4().int}", owner, summary),
+            (
+                f"TKT{uuid4().hex[:12].upper()}",
+                owner,
+                summary,
+                topic,
+                reference or None,
+                description or None,
+            ),
         ).fetchone()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["seed", "inbox"])
+    parser.add_argument("action", choices=["seed", "inbox", "migrate"])
     args = parser.parse_args()
     with connect() as conn:
-        if args.action == "seed":
+        if args.action == "migrate":
+            migrate(conn)
+        elif args.action == "seed":
             seed(conn)
         else:
             phone = input("Fictional phone number: ").strip()

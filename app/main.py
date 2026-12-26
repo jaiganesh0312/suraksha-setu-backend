@@ -1,14 +1,46 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+import psycopg
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.concurrency import run_in_threadpool
 
-from app.api.checkout import router as checkout_router
-from app.api.email_auth import router as email_router
 from app.api.auth import router as customer_router
 from app.api.chat import router
-from app.mcp_server.server import lifespan, mcp_router
+from app.api.checkout import recover
+from app.api.checkout import router as checkout_router
+from app.api.email_auth import router as email_router
+from app.db.policies import close_pool
+from app.mcp_server.server import lifespan as mcp_lifespan
+from app.mcp_server.server import mcp_router
+
+
+async def sweep():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await run_in_threadpool(recover)
+        except Exception:  # noqa: BLE001 - keep the worker running without logging customer data
+            logging.getLogger(__name__).error(
+                "Payment reconciliation failed. Check the database and gateway configuration."
+            )
+
+
+@asynccontextmanager
+async def lifespan(app):
+    async with mcp_lifespan(app):
+        worker = asyncio.create_task(sweep())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+            await run_in_threadpool(close_pool)
+
 
 app = FastAPI(
     lifespan=lifespan,
@@ -31,11 +63,20 @@ def checkout_logo():
 
 
 @app.get("/health")
-def health_check():
+async def health_check():
     return {"status": "ok"}
 
 
 app.include_router(router)
+
+
+@app.exception_handler(psycopg.Error)
+async def database_unavailable(request, exc):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Customer service unavailable."},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.exception_handler(RequestValidationError)

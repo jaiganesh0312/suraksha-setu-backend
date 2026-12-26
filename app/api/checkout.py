@@ -10,8 +10,12 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
+from app.api import auth
 from app.api.auth import DB, AuthSettings, Owner, demo_only
+from app.api.reconciliation import OPEN, RECENT, Customer, key_hash, probe, reconcile
+from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
 
 router = APIRouter()
@@ -144,48 +148,17 @@ def gateway_paid(config, reference, order_id, amount, details=None):
 
 
 @router.get("/me/checkout/pending", dependencies=[Depends(demo_only)])
-def pending(conn: DB, customer: Owner):
-    config = Gateway()
-    if (
-        not config.razorpay_key_id.startswith("rzp_test_")
-        or not config.razorpay_key_secret
-    ):
-        return {"pending": []}
-    rows = conn.execute(
-        """SELECT c.id,c.link,c.amount,s.name,c.policy FROM checkouts c
-        LEFT JOIN plans s ON s.id=c.plan
-        WHERE c.customer_id=%s AND NOT c.paid AND starts_with(c.link,'order_')
-        AND c.gateway_key_hash=%s""",
-        (customer, hashlib.sha256(config.razorpay_key_id.encode()).digest()),
-    ).fetchall()
-    result = []
-    for ref, order_id, amount, name, policy in rows:
-        details = {"reference": ref}
-        if gateway_paid(config, ref, order_id, amount, details):
-            result.append({**details, "plan": name, "policy": policy, "amount": amount})
-    return {"pending": result}
+def pending(customer: Customer):
+    return reconcile(Gateway(), gateway_paid, customer)
 
 
-@router.post("/me/checkout", dependencies=[Depends(demo_only)])
-def checkout(body: Order, conn: DB, customer: Owner):
-    config = Gateway()
-    if not (
-        config.razorpay_key_id.startswith("rzp_test_")
-        and config.razorpay_key_secret
-        and config.razorpay_webhook_secret
-    ):
-        raise HTTPException(
-            503, "Razorpay test checkout is not configured. No payment was taken."
-        )
-    if bool(body.plan) == bool(body.policy):
-        raise HTTPException(422, "Choose a plan or an installment.")
-    reference = uuid4().hex
+def snapshot(conn, customer, body, config):
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
     if body.policy:
         if body.frequency != "annual":
             raise HTTPException(
                 422, "Existing billing schedules cannot be changed at checkout."
             )
-        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
         name = conn.execute(
             "SELECT s.name FROM policies p JOIN plans s ON s.id=p.plan_id WHERE p.id=%s AND p.customer_id=%s FOR UPDATE OF p",
             (body.policy, customer),
@@ -217,6 +190,43 @@ def checkout(body: Order, conn: DB, customer: Owner):
         label = body.frequency.replace("_", "-")
         description = f"{plan[2]} · {label} premium (1/{COUNTS[body.frequency]})"
 
+    with conn.cursor(row_factory=dict_row) as cur:
+        orders = cur.execute(
+            f"""SELECT c.id,c.link,c.amount,c.frequency,c.received_at FROM checkouts c
+          WHERE {OPEN} AND {RECENT} AND c.customer_id=%s AND c.policy=%s AND c.plan=%s
+          AND c.installment=%s AND (c.gateway_key_hash=%s OR c.received_at IS NOT NULL) ORDER BY c.id""",
+            (customer, body.policy, body.plan, number, key_hash(config)),
+        ).fetchall()
+    allocating = conn.execute(
+        """SELECT 1 FROM checkouts c JOIN payment_captures g ON g.checkout_id=c.id
+        WHERE c.customer_id=%s AND c.policy=%s AND c.plan=%s AND c.installment=%s AND g.status='received'""",
+        (customer, body.policy, body.plan, number),
+    ).fetchone()
+    if allocating or any(o["received_at"] for o in orders):
+        raise HTTPException(
+            409, "Payment received. Check payment history before trying again."
+        )
+    return number, amount, description, orders
+
+
+@router.post("/me/checkout", dependencies=[Depends(demo_only)])
+def checkout(body: Order, customer: Customer):
+    config = Gateway()
+    if not (
+        config.razorpay_key_id.startswith("rzp_test_")
+        and config.razorpay_key_secret
+        and config.razorpay_webhook_secret
+    ):
+        raise HTTPException(
+            503, "Razorpay test checkout is not configured. No payment was taken."
+        )
+    if bool(body.plan) == bool(body.policy):
+        raise HTTPException(422, "Choose a plan or an installment.")
+    reference = uuid4().hex
+    with auth.connect() as conn:
+        before = snapshot(conn, customer, body, config)
+    number, amount, description, orders = before
+
     def options(receipt, order_id):
         return {
             "key": config.razorpay_key_id,
@@ -227,24 +237,54 @@ def checkout(body: Order, conn: DB, customer: Owner):
             "description": description,
         }
 
-    # The gateway identifier column holds both legacy plink_ and new order_ IDs.
-    key_hash = hashlib.sha256(config.razorpay_key_id.encode()).digest()
-    orders = conn.execute(
-        """SELECT id,amount,link,frequency FROM checkouts WHERE customer_id=%s AND policy=%s AND plan=%s
-        AND installment=%s AND gateway_key_hash=%s AND paid=false AND starts_with(link, 'order_')""",
-        (customer, body.policy, body.plan, number, key_hash),
-    ).fetchall()
-    previous = None
-    for ref, cost, order_id, frequency in orders:
-        if gateway_paid(config, ref, order_id, cost):
+    results = probe(config, orders, gateway_paid)
+    if any(paid for _, paid, _ in results):
+        raise HTTPException(
+            409, "Payment received. Check payment history before trying again."
+        )
+    if any(paid is None for _, paid, _ in results):
+        raise HTTPException(
+            503,
+            "We could not confirm the previous order for this payment. Check its status before retrying.",
+        )
+    previous = next(
+        (
+            o
+            for o in orders
+            if o["amount"] == amount and o["frequency"] == body.frequency
+        ),
+        None,
+    )
+    new_id = None if previous else create_order(config, amount, reference)
+    # Compare again under the customer lock. A webhook or competing checkout
+    # may have completed while the gateway was responding.
+    with auth.connect() as conn:
+        if snapshot(conn, customer, body, config) != before:
             raise HTTPException(
-                409,
-                "Razorpay already received this payment. We are updating your account. Do not pay again.",
+                409, "Your payment details changed. Refresh before continuing."
             )
-        if cost == amount and frequency == body.frequency:
-            previous = options(ref, order_id)
-    if previous:
-        return previous
+        if previous:
+            return options(previous["id"], previous["link"])
+        conn.execute(
+            """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash,frequency)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (
+                reference,
+                customer,
+                body.policy,
+                body.plan,
+                number,
+                amount,
+                new_id,
+                "",
+                key_hash(config),
+                body.frequency,
+            ),
+        )
+    return options(reference, new_id)
+
+
+def create_order(config, amount, reference):
     try:
         result = httpx.post(
             "https://api.razorpay.com/v1/orders",
@@ -267,23 +307,7 @@ def checkout(body: Order, conn: DB, customer: Owner):
             raise ValueError("Mismatched order")
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         raise HTTPException(502, "Could not create checkout. Try again.") from None
-    conn.execute(
-        """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash,frequency)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
-        (
-            reference,
-            customer,
-            body.policy,
-            body.plan,
-            number,
-            amount,
-            order["id"],
-            "",
-            key_hash,
-            body.frequency,
-        ),
-    )
-    return options(reference, order["id"])
+    return order["id"]
 
 
 class Confirmation(BaseModel):
@@ -314,53 +338,155 @@ def verify_checkout(body: Confirmation, conn: DB, customer: Owner):
     ).hexdigest()
     if not hmac.compare_digest(expected, body.razorpay_signature):
         raise HTTPException(403, "Payment signature did not match.")
-    # Browser proof alone must never post a receipt.
+    # A proof prioritizes a status lookup but cannot apply money.
+    review = conn.execute(
+        "SELECT ticket_id FROM payment_captures WHERE checkout_id=%s AND payment_id=%s AND status='review'",
+        (body.receipt, body.razorpay_payment_id),
+    ).fetchone()
+    if review:
+        return {"paid": False, "review": True, "ticket": review[0]}
+    if not row[1]:
+        conn.execute(
+            "UPDATE checkouts SET reported_at=coalesce(reported_at,now()) WHERE id=%s",
+            (body.receipt,),
+        )
     return {"paid": row[1]}
 
 
 @router.post("/webhooks/razorpay")
-async def webhook(request: Request, conn: DB):
-    secret = Gateway().razorpay_webhook_secret
+async def webhook(request: Request):
     raw = await request.body()
+    return await run_in_threadpool(
+        process_webhook, raw, request.headers.get("x-razorpay-signature", "")
+    )
+
+
+def process_webhook(raw, signature):
+    secret = Gateway().razorpay_webhook_secret
     if not secret or not hmac.compare_digest(
-        hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(),
-        request.headers.get("x-razorpay-signature", ""),
+        hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(), signature
     ):
         raise HTTPException(403, "Invalid signature.")
     try:
         event = json.loads(raw)
-        if event["event"] == "payment.captured":
+        reference = None
+        if event["event"] in ("payment.captured", "order.paid"):
             payment = event["payload"]["payment"]["entity"]
             gateway_id = payment.get("order_id")
             if not gateway_id or not gateway_id.startswith("order_"):
                 return {"ignored": True}
             valid = payment["status"] == "captured" and payment["captured"] is True
             currency, amount = payment["currency"], payment["amount"]
-            reference = None
+            payment_id = payment["id"]
         elif event["event"] == "payment_link.paid":
             link = event["payload"]["payment_link"]["entity"]
-            gateway_id = link["id"]
-            reference = link["reference_id"]
+            gateway_id, reference = link["id"], link["reference_id"]
             valid = gateway_id.startswith("plink_") and link["status"] == "paid"
             currency, amount = link["currency"], link["amount_paid"]
+            payment_id = gateway_id
         else:
             return {"ignored": True}
+        if (
+            not valid
+            or not isinstance(payment_id, str)
+            or not payment_id
+            or not isinstance(currency, str)
+            or type(amount) is not int
+            or amount <= 0
+        ):
+            raise ValueError()
     except (KeyError, TypeError, ValueError, AttributeError):
         raise HTTPException(400, "Invalid webhook payload.") from None
-    with conn.cursor(row_factory=dict_row) as cur:
-        row = cur.execute(
-            "SELECT * FROM checkouts WHERE link=%s FOR UPDATE", (gateway_id,)
+    # Commit the signed receipt before trying to allocate it. A retry can resume
+    # after a crash without creating a second receipt or policy.
+    with auth.connect() as conn:
+        match = conn.execute(
+            "SELECT id FROM checkouts WHERE link=%s", (gateway_id,)
         ).fetchone()
-    if (
-        not row
-        or not valid
-        or (reference is not None and row["id"] != reference)
-        or currency != "INR"
-        or amount != row["amount"] * 100
-    ):
-        raise HTTPException(409, "Unmatched checkout.")
-    if row["paid"]:
-        return {"ok": True}
+        ref = match[0] if match and reference in (None, match[0]) else None
+        conn.execute(
+            """INSERT INTO payment_captures(payment_id,checkout_id,gateway_order,amount_minor,currency,status,reason)
+           VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(payment_id) DO NOTHING""",
+            (
+                payment_id,
+                ref,
+                gateway_id,
+                amount,
+                currency,
+                "received" if ref else "review",
+                None if ref else "Unknown checkout",
+            ),
+        )
+        stored = conn.execute(
+            "SELECT gateway_order,amount_minor,currency FROM payment_captures WHERE payment_id=%s",
+            (payment_id,),
+        ).fetchone()
+        if stored != (gateway_id, amount, currency):
+            raise HTTPException(409, "Conflicting payment identity.")
+    return allocate(payment_id)
+
+
+def allocate(payment_id):
+    with auth.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+        capture = cur.execute(
+            "SELECT * FROM payment_captures WHERE payment_id=%s FOR UPDATE",
+            (payment_id,),
+        ).fetchone()
+        if capture["status"] != "received":
+            return {"ok": True, "status": capture["status"]}
+        row = cur.execute(
+            "SELECT * FROM checkouts WHERE id=%s FOR UPDATE", (capture["checkout_id"],)
+        ).fetchone()
+        reason = None
+        if (
+            capture["currency"] != "INR"
+            or capture["amount_minor"] != row["amount"] * 100
+        ):
+            reason = "Amount or currency differs from checkout"
+        elif row["paid"]:
+            if conn.execute(
+                "SELECT 1 FROM payment_captures WHERE checkout_id=%s AND status='applied'",
+                (row["id"],),
+            ).fetchone():
+                reason = "Order already credited"
+            # A replay of a pre-migration payment already posted to this order.
+        else:
+            try:
+                with conn.transaction():
+                    apply_payment(conn, row)
+            except HTTPException as exc:
+                if exc.status_code != 409:
+                    raise
+                reason = (
+                    "Overlapping coverage"
+                    if row["plan"]
+                    else "Installment balance changed"
+                )
+            except ValueError:
+                reason = "Schedule requires review"
+        ticket = None
+        if reason:
+            ticket = open_ticket(
+                conn,
+                row["customer_id"],
+                "Payment review",
+                row["id"],
+                reason + " · " + payment_id,
+            )["id"]
+        if row["recovery_ticket"]:
+            conn.execute(
+                "UPDATE tickets SET status='closed' WHERE id=%s",
+                (row["recovery_ticket"],),
+            )
+        status = "review" if reason else "applied"
+        conn.execute(
+            "UPDATE payment_captures SET status=%s,reason=%s,ticket_id=%s WHERE payment_id=%s",
+            (status, reason, ticket, payment_id),
+        )
+        return {"ok": True, "status": status}
+
+
+def apply_payment(conn, row):
     day = today()
     policy = row["policy"] or "POL" + row["id"]
     if row["plan"]:
@@ -382,6 +508,7 @@ async def webhook(request: Request, conn: DB):
         summary = summaries_for(conn, row["customer_id"], policy)
         if (
             not summary
+            or not 1 <= row["installment"] <= len(summary[0]["installments"])
             or summary[0]["installments"][row["installment"] - 1]["balance"]
             != row["amount"]
         ):
@@ -392,4 +519,17 @@ async def webhook(request: Request, conn: DB):
         (row["id"], policy, row["installment"], row["amount"], day),
     )
     conn.execute("UPDATE checkouts SET paid=true WHERE id=%s", (row["id"],))
-    return {"ok": True}
+
+
+def recover():
+    # Retry durable, signed captures interrupted between receipt and allocation.
+    # An API observation can only escalate a missing event, never activate cover.
+    config = Gateway()
+    if not config.demo_enabled or not config.razorpay_webhook_secret:
+        return
+    with auth.connect() as conn:
+        rows = conn.execute("""SELECT payment_id FROM payment_captures
+            WHERE status='received' ORDER BY received_at LIMIT 50""").fetchall()
+    for (payment_id,) in rows:
+        allocate(payment_id)
+    reconcile(config, gateway_paid)
