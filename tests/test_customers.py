@@ -1135,6 +1135,62 @@ def test_public_catalog_uses_checkout_prices(client):
     assert prices()["FAMILY"]["30"]["annual"] == 12000
 
 
+def test_email_throttle_shared_proxy(client, monkeypatch):
+    from app.api import email_auth
+
+    http, conn = client
+    sent = []
+    monkeypatch.setattr(email_auth, "deliver", lambda email, _code: sent.append(email))
+    monkeypatch.setenv("OTP_PROXY_SECRET", "")
+
+    def issue(email, headers=None):
+        return http.post("/auth/email/otp", json={"email": email}, headers=headers)
+
+    # Next.js is the only peer. The eleventh distinct address must still work.
+    for n in range(12):
+        assert issue(f"member{n}@example.org").status_code == 202
+    assert len(sent) == 12
+
+    monkeypatch.setenv("OTP_SHARED_REQUESTS_PER_10_MINUTES", "18")
+    for _ in range(5):
+        assert issue("member@example.com").status_code == 202
+    for _ in range(3):
+        blocked = issue(" Member@Example.COM ")
+        assert blocked.status_code == 429
+        assert 0 < int(blocked.headers["Retry-After"]) <= 600
+    # Rejected requests must not consume the remaining shared allowance.
+    assert issue("another@example.org").status_code == 202
+    forged = {"X-Setu-Client": "192.0.2.1", "X-Setu-Proxy": "wrong"}
+    assert issue("next@example.org", forged).status_code == 429
+    assert len(sent) == 13
+    conn.execute("UPDATE otp_limits SET window_start=now()-interval '11 minutes'")
+    assert issue("member@example.com").status_code == 202
+    assert issue("next@example.org").status_code == 202
+
+
+def test_email_throttle_across_trusted_ips(client, monkeypatch):
+    from app.api import email_auth
+
+    http, conn = client
+    monkeypatch.setattr(email_auth, "deliver", lambda *_: None)
+    monkeypatch.setenv("OTP_PROXY_SECRET", "fixture")
+    monkeypatch.setenv("OTP_EMAIL_REQUESTS_PER_10_MINUTES", "1")
+    monkeypatch.setenv("OTP_REQUESTS_PER_10_MINUTES", "1")
+
+    def issue(email, ip):
+        return http.post(
+            "/auth/email/otp",
+            json={"email": email},
+            headers={"X-Setu-Client": ip, "X-Setu-Proxy": "fixture"},
+        )
+
+    assert issue("user@example.org", "192.0.2.1").status_code == 202
+    conn.execute("UPDATE email_challenges SET issued_at=now()-interval '2 minutes'")
+    assert issue("USER@example.org", "192.0.2.2").status_code == 429
+    assert issue("other@example.org", "192.0.2.1").status_code == 429
+    assert issue("other@example.org", "192.0.2.2").status_code == 202
+
+
 def test_email_throttle_is_per_client_and_production_disables_demos(
     client, monkeypatch
 ):
