@@ -2,9 +2,19 @@
 
 import re
 
+_SHOW = r"(?:show|list|display|view|get|check|tell)(?: me)?"
+_WHAT = r"(?:what is|what's)"
+_BILL = r"(?:(?:premium )?(?:instalment|payment)|premium)"
 HISTORY = re.compile(
-    r"(?:show|list|display)(?: me)? (?:my )?(?:payment history|payments|premium payments)"
+    rf"(?:{_SHOW} |{_WHAT} |can i see )?(?:all )?(?:my )?(?:past |previous |recent )?"
+    r"(?:payment history|transaction history|instalment history|payments|premium payments|transactions|(?:payment )?receipts)"
 )
+PAYMENT_STATUS = re.compile(
+    rf"(?:{_SHOW}|{_WHAT}) (?:the status of my (?:last )?payment|my (?:last )?payment status)"
+    r"|(?:did my (?:last )?payment go through|was my (?:last )?payment successful|has my payment been received)"
+    r"|is my (?:last )?payment (?:pending|successful|confirmed|complete)"
+)
+FAILED = re.compile(rf"(?:{_SHOW} my|do i have any|any) failed payments")
 _LAST = r"(?:my |the )?(?:last|latest|previous|most recent) (?:premium )?(?:instalment|payment)"
 LAST_PAYMENT = re.compile(
     rf"(?:when|how much) did i (?:pay(?: for)?|make) {_LAST}"
@@ -15,22 +25,74 @@ LAST_PAYMENT = re.compile(
     rf"|show(?: me)? {_LAST}"
 )
 # Keep deadline questions distinct from public installment options and grace periods.
-_NEXT = r"(?:(?:my|the) )?next (?:(?:premium )?(?:instalment|payment)|premium)"
+_NEXT = rf"(?:(?:my|the) )?next {_BILL}"
 NEXT_DUE = re.compile(
     rf"(?:by )?when (?:should i|must i|do i (?:need|have) to) (?:pay|make) {_NEXT}"
     rf"|when is {_NEXT}(?: due)?"
     rf"|when will {_NEXT} be due"
     rf"|(?:by )?when (?:should|must) {_NEXT} be paid"
-    rf"|(?:what is|what's|when is) (?:the |my )?(?:due date|deadline) (?:for|of) {_NEXT}"
+    rf"|(?:{_WHAT}|when is) (?:the |my )?(?:due date|deadline) (?:for|of) (?:{_NEXT}|my {_BILL})"
     rf"|(?:what is|what's) {_NEXT} due date"
     rf"|{_NEXT} (?:due date|deadline)"
+    rf"|(?:when is|{_WHAT}) (?:my |the )?(?:next )?due date"
+    rf"|when is my {_BILL} due"
+    rf"|(?:how much is|{_WHAT}) (?:{_NEXT}(?: amount)?|my {_BILL} amount|my instalment)"
+    rf"|how much (?:should|do) i (?:need to )?pay (?:for )?{_NEXT}"
+    rf"|when (?:do i|should i|must i) pay (?:next|my {_BILL})"
+    rf"|(?:when is|{_WHAT}) {_NEXT} (?:date|due)"
+)
+PAY_HELP = re.compile(
+    rf"(?:how|where) (?:do|can|should) i pay (?:my (?:pending |overdue )?{_BILL}s?|{_NEXT})"
+    r"|(?:how )?can i pay (?:my |my next |the next )?instalments? (?:early|in advance)"
+)
+SCHEDULE = re.compile(
+    rf"(?:{_SHOW}|{_WHAT}|can i see) (?:all )?(?:my |the )?(?:(?:premium )?(?:payment|instalment) schedule|instalments|instalment (?:details|status|plan))"
+    r"|my (?:payment|instalment) schedule"
+    r"|(?:have i paid my instalment|is my instalment (?:paid|pending)|has my instalment been paid)"
+)
+PAID = re.compile(
+    rf"{_SHOW} my paid instalments|which instalments (?:have i paid|are paid)"
+)
+REMAINING = re.compile(
+    rf"(?:{_SHOW} my|do i have(?: any)?|are there(?: any)?|what are my) (?:pending|remaining|unpaid|upcoming|outstanding) (?:instalments|payments)"
+    r"|(?:which|what) (?:of my )?instalments are (?:still )?(?:pending|remaining|left|unpaid|outstanding)"
+    r"|how many (?:more )?instalments (?:do i (?:still )?have (?:to pay|left)|are yet to be paid)"
+    r"|(?:have i paid (?:all (?:my )?instalments|in full|my (?:full )?premium)|am i fully paid up)"
+    r"|do i have (?:any )?instalments (?:left|remaining|pending)"
+)
+DUE_NOW = re.compile(
+    rf"(?:is (?:anything|my {_BILL})|are (?:any |my )?{_BILL}s|do i have (?:any )?{_BILL}s?) due(?: today| now)?"
+    r"|(?:how much|what) (?:do i (?:owe|(?:need to |have to )?pay)|should i pay|is due) (?:today|now|right now)"
+    r"|do i owe anything(?: today| now)?"
+)
+PREMIUM = re.compile(
+    rf"(?:{_SHOW}|{_WHAT}|how much is) my (?:premium|total premium|premium amount|(?:payment|instalment|premium) frequency)"
+    r"|how often do i pay(?: my premium)?"
+)
+_LATE = r"(?:overdue|past due)"
+OVERDUE = re.compile(
+    rf"(?:is|are) (?:my|any|any of my) {_BILL}s? {_LATE}"
+    rf"|is anything {_LATE}"
+    rf"|am i (?:late|overdue) (?:on|with) my {_BILL}s?"
+    rf"|(?:do i have|is there|are there) (?:any |an )?{_LATE} {_BILL}s?"
+    rf"|(?:have i missed|did i miss) (?:my|an?|any) {_BILL}s?"
+    rf"|how many (?:of my )?{_BILL}s are {_LATE}"
+    rf"|how much (?:is|of my premium is) {_LATE}"
+    rf"|(?:what is|what's) my {_LATE} (?:amount|balance)"
+    rf"|(?:show|list)(?: me)? my {_LATE} {_BILL}s?"
 )
 SUMMARY = re.compile(
     r"how many (?:of my )?(?:premium )?instalments (?:have i paid|i have paid|did i pay|are (?:still )?(?:remaining|left|paid|due|pending)|remain)"
     r"|how (?:many (?:more )?instalments (?:do i have|are there) (?:remaining|left)|much (?:do i (?:need to pay|owe)|is (?:due|outstanding|left)|have i paid|should i pay))"
     r"|what(?: is|'s) (?:the |my )?(?:amount (?:need |needed )?to be paid|amount i need to pay|outstanding (?:premium|balance)|next (?:instalment|payment)|amount due|remaining balance)"
     r"|how much (?:of my |of the )?premium is (?:remaining|left|due|outstanding)"
-    r"|have i missed any payments"
+    rf"|(?:{_SHOW}|{_WHAT}|how much is) my (?:total |remaining |outstanding |unpaid |pending )?(?:(?:premium|instalment|payment) )?(?:balance|premium|amount due|amount paid|summary)"
+    rf"|(?:{_WHAT}|how much is) my (?:outstanding|pending|remaining|unpaid) amount"
+    r"|how many instalments (?:left|remaining|pending|paid)"
+    r"|how much (?:premium have i paid|(?:premium |instalment )?is (?:left|pending))"
+    r"|how much have i paid (?:for|towards?) my premium"
+    r"|how much (?:have i paid in total|is left to pay|do i still owe|more do i (?:need|have) to pay)"
+    r"|how many (?:total )?instalments (?:are there|do i have|are in my plan)"
 )
 PRIVATE = re.compile(
     r"\b(?:install?ments?|payment history|outstanding balance|my payments|premium due)\b",
@@ -39,19 +101,18 @@ PRIVATE = re.compile(
 
 
 def normalized(text):
-    return (
-        text.casefold()
-        .replace("’", "'")
-        .rstrip("?.! ")
-        .replace("installment", "instalment")
-    )
+    q = text.casefold().replace("’", "'").rstrip("?.! ")
+    q = re.sub(r"^(?:please |(?:can|could|would) you (?:please )?)", "", q)
+    return q.removesuffix(" please").replace("installment", "instalment")
 
 
 def intent(text):
     q = normalized(text)
-    if HISTORY.fullmatch(q) or LAST_PAYMENT.fullmatch(q):
+    if any(
+        rule.fullmatch(q) for rule in (HISTORY, LAST_PAYMENT, PAYMENT_STATUS, FAILED)
+    ):
         return "history"
-    if NEXT_DUE.fullmatch(q) or SUMMARY.fullmatch(q):
+    if summary_renderer(q) or SUMMARY.fullmatch(q.removesuffix(" so far")):
         return "summary"
     return None
 
@@ -74,6 +135,92 @@ def deadline(summary):
     )
 
 
+def overdue_status(summary):
+    late = [item for item in summary["installments"] if item["overdue"]]
+    if not late:
+        return f"No installments are overdue. {deadline(summary)}"
+    total = summary["overdue"]
+    if len(late) == 1:
+        item = late[0]
+        return (
+            f"₹{total:,} is overdue on installment {item['number']}. "
+            f"It was due on {item['due_date']:%d %b %Y}."
+        )
+    details = "\n".join(
+        f"Installment {item['number']} · ₹{item['balance']:,} due on {item['due_date']:%d %b %Y}"
+        for item in late
+    )
+    return f"₹{total:,} is overdue across {len(late)} installments.\n{details}"
+
+
+def due_now(summary):
+    if not summary["due_now"]:
+        return f"Nothing is due now. {deadline(summary)}"
+    if not summary["overdue"]:
+        return deadline(summary)
+    if summary["overdue"] == summary["due_now"]:
+        return f"₹{summary['due_now']:,} is due now. The full amount is overdue."
+    return f"₹{summary['due_now']:,} is due now, including ₹{summary['overdue']:,} overdue."
+
+
+def premium(summary):
+    frequency = summary["frequency"].replace("_", "-")
+    return (
+        f"Your total premium is ₹{summary['premium']:,}. "
+        f"Payment frequency is {frequency}. {deadline(summary)}"
+    )
+
+
+def payment_help(summary):
+    if not summary["remaining_installments"]:
+        return "All installments are paid."
+    return (
+        f"{deadline(summary)} Open Installments in your account and select the payment button "
+        "for the earliest unpaid installment. You can confirm an early payment there. "
+        "If a payment is awaiting confirmation, don’t pay again."
+    )
+
+
+def schedule(summary, *, paid=None):
+    lines = []
+    for item in summary["installments"]:
+        if paid is not None and (item["status"] == "paid") != paid:
+            continue
+        status = "overdue" if item["overdue"] else item["status"]
+        lines.append(
+            f"Installment {item['number']} · {item['due_date']:%d %b %Y} · "
+            f"₹{item['paid']:,} of ₹{item['amount']:,} paid · ₹{item['balance']:,} left ({status})"
+        )
+    if not lines:
+        return (
+            "No installments are paid in full."
+            if paid
+            else "All installments are paid."
+        )
+    count = (
+        f"{summary['paid_installments']} of {summary['total_installments']} installments paid in full."
+        if paid
+        else f"{summary['remaining_installments']} of {summary['total_installments']} installments remaining."
+    )
+    return "\n".join([count, *lines])
+
+
+def summary_renderer(q):
+    for pattern, render in (
+        (OVERDUE, overdue_status),
+        (NEXT_DUE, deadline),
+        (DUE_NOW, due_now),
+        (PREMIUM, premium),
+        (PAY_HELP, payment_help),
+        (SCHEDULE, schedule),
+        (REMAINING, lambda s: schedule(s, paid=False)),
+        (PAID, lambda s: schedule(s, paid=True)),
+    ):
+        if pattern.fullmatch(q):
+            return render
+    return None
+
+
 def last_payment(rows):
     paid = [r for r in rows if r["status"] == "paid"]
     if not paid:
@@ -88,10 +235,20 @@ def last_payment(rows):
 
 
 def answer(data, kind, question=""):
+    q = normalized(question)
     if kind == "history":
         rows = data["payments"]
-        if LAST_PAYMENT.fullmatch(normalized(question)):
+        if LAST_PAYMENT.fullmatch(q):
             return last_payment(rows)
+        if PAYMENT_STATUS.fullmatch(q):
+            return (
+                f"{last_payment(rows)} I can only see recorded payments here. Open Payments to check a recent checkout. "
+                "If it’s awaiting confirmation, don’t pay again."
+            )
+        if FAILED.fullmatch(q):
+            rows = [row for row in rows if row["status"] == "failed"]
+            if not rows:
+                return "No failed payments were found in your payment history."
         return (
             "\n".join(
                 f"{r['policy_id']} · {r['paid_on'] or 'No settlement date'} · INR {r['amount']:,} · {r['status']}"
@@ -99,12 +256,12 @@ def answer(data, kind, question=""):
             )
             or "No payment transactions were found for your account."
         )
-    if NEXT_DUE.fullmatch(normalized(question)):
+    if render := summary_renderer(q):
         summaries = data["summaries"]
         if len(summaries) == 1:
-            return deadline(summaries[0])
+            return render(summaries[0])
         return (
-            "\n".join(f"{s['policy_id']} · {deadline(s)}" for s in summaries)
+            "\n".join(f"{s['policy_id']} · {render(s)}" for s in summaries)
             or "No policy was found for your account."
         )
     answers = []
@@ -140,8 +297,8 @@ _PUBLIC_TERMS = re.compile(
     r"|(?:are instalments|is (?:an? )?instalment option) (?:available|allowed|possible)"
     r"|do i have (?:an? |the )?instalments? options?"
     rf"|(?:is there|are there|do you (?:have|offer)|does (?:it|the plan) (?:support|offer|allow|have)) (?:an? |the )?{_OPTIONS}(?: premium)?(?: payments?| options?| plans?)?"
-    r"|(?:what|which) (?:are the )?(?:premium )?(?:payment|instalment) (?:options|frequencies)(?: are available)?"
-    r"|(?:what happens if i miss|is there a grace period for|what is the grace period for) (?:an? )?(?:missed )?(?:monthly |quarterly |half[- ]yearly |annual )?(?:premium payment|payment|instalment)"
+    r"|(?:what|which) (?:are (?:the |my )?)?(?:premium )?(?:payment|instalment) (?:options|frequencies)(?: are available)?"
+    r"|(?:what happens if i miss|is there a grace period for|what is the grace period for) (?:an? |my )?(?:missed )?(?:monthly |quarterly |half[- ]yearly |annual )?(?:premium payment|payment|instalment)s?"
     r"|(?:what is|what's) the grace period"
     r"|(?:can|when can) i change (?:the |my )?(?:premium )?payment frequency"
     r"|(?:are there|is there) (?:any |an? )?(?:additional |extra )?(?:fees?|charges?) for (?:paying in instalments|instalments|monthly payments|quarterly payments|half[- ]yearly payments)"
@@ -149,7 +306,7 @@ _PUBLIC_TERMS = re.compile(
 
 
 def public_terms(text):
-    q = text.casefold().rstrip("?.! ").replace("installment", "instalment")
+    q = normalized(text)
     q = re.sub(r"\bsetu (?:basic|family|senior)\b(?: plan)?", "the plan", q)
     q = re.sub(
         r"^(?:i want to buy |i'm interested in |i am interested in )?the plan[.,:!?] +",

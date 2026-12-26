@@ -13,7 +13,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.api import auth
-from app.db.customers import claims_for, open_ticket, policies_for
+from app.db.customers import claims_for, open_ticket, policies_for, ticket_statuses_for
 from app.db.payments import history_for, summaries_for
 
 server = Server("SurakshaSetu")
@@ -33,6 +33,10 @@ class SummaryInput(PolicyInput):
 
 
 class HistoryInput(SummaryInput):
+    pass
+
+
+class TicketStatusInput(PolicyInput):
     pass
 
 
@@ -59,6 +63,10 @@ TOOLS = {
     "get_payment_history": (
         HistoryInput,
         "List own premium transactions by date in INR.",
+    ),
+    "get_ticket_status": (
+        TicketStatusInput,
+        "Read the signed-in customer's support ticket numbers, topics and statuses.",
     ),
     "create_ticket": (
         TicketInput,
@@ -94,6 +102,8 @@ def execute(owner, args):
             return {"payments": history_for(conn, owner, args.policy_id)}
         if isinstance(args, SummaryInput):
             return {"summaries": summaries_for(conn, owner, args.policy_id)}
+        if isinstance(args, TicketStatusInput):
+            return {"tickets": ticket_statuses_for(conn, owner)}
         if isinstance(args, TicketInput):
             return {"ticket": open_ticket(conn, owner, TOPICS[args.topic])}
         if isinstance(args, ClaimInput):

@@ -15,12 +15,14 @@ TOOLS = {
     "my_policy": "get_policy",
     "summary": "get_payment_summary",
     "history": "get_payment_history",
+    "ticket_status": "get_ticket_status",
 }
 LABELS = {
     "claims": "Claim status",
     "my_policy": "My policy",
     "summary": "Premium balance",
     "history": "Payment history",
+    "ticket_status": "Support tickets",
     "policy": "Policy wording",
     "owned_coverage": "My coverage",
     "unsupported": "Coverage",
@@ -40,6 +42,14 @@ def account_answer(owner, intent, question=""):
     result = read(owner, TOOLS[intent])
     if intent in ("summary", "history"):
         return payment_chat.answer(result, intent, question)
+    if intent == "ticket_status":
+        return (
+            "\n".join(
+                f"{t['id']} · {t['topic'] or 'Support'} · {t['status']}"
+                for t in result["tickets"]
+            )
+            or "No support tickets were found for your account."
+        )
     if intent == "my_policy":
         return (
             "\n".join(
@@ -48,6 +58,16 @@ def account_answer(owner, intent, question=""):
                 for p in result["policies"]
             )
             or "No policy was found for your account."
+        )
+    claims = result["claims"]
+    if re.search(r"\bpending claims\b", question, re.IGNORECASE):
+        claims = [c for c in claims if c["status"] in ("submitted", "under_review")]
+        if not claims:
+            return "No claims are awaiting review or a decision."
+    if payment_chat.normalized(question).startswith("how many"):
+        qualifier = "pending " if "pending" in question.casefold() else ""
+        return (
+            f"You have {len(claims)} {qualifier}claim{'s' if len(claims) != 1 else ''}."
         )
     return (
         "\n".join(
@@ -59,7 +79,7 @@ def account_answer(owner, intent, question=""):
                 else ""
             )
             + (f" {c['note']}" if c["note"] else "")
-            for c in result["claims"]
+            for c in claims
         )
         or "No claims were found for your account."
     )

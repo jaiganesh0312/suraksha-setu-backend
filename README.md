@@ -131,11 +131,12 @@ Run `uv sync --locked` and rerun `uv run python -m app.db.customers seed` to add
 | `get_claim_status` | `{}` or `{"claim_id":"CLM0001"}` | Current claim rows joined through owned policies |
 | `get_payment_summary` | `{}` or `{"policy_id":"POL0081"}` | Installments, balances and due dates per owned policy |
 | `get_payment_history` | `{}` or `{"policy_id":"POL0081"}` | Transactions on owned policies, newest settlements first |
+| `get_ticket_status` | `{}` | Signed-in customer's ticket IDs, topics and current statuses |
 | `create_ticket` | `{"topic":"claim"}` | Open ticket for this customer and topic |
 
 Allowed topics are `policy`, `claim`, `payment` and `other`. Each uses a predefined summary. Retrying a topic reuses the open ticket until it is closed. Request a ticket only when the customer asks for one. The tool writes to PostgreSQL immediately.
 
-The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. Authenticated chat invokes the four read handlers and the explicit ticket handler. The support admin page is still planned.
+The backend binds identity to the verified request. Tools reject extra fields, including customer IDs. An unknown or unowned claim returns the same empty list. A failed lookup returns an MCP tool error. Results are private and uncached. “Show my support tickets” uses a read-only lookup that excludes descriptions and references. Creating a ticket requires an explicit request. The support admin page is still planned.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py -k mcp` for the local protocol, isolation and ticket tests.
 

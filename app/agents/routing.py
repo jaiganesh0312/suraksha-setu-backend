@@ -23,6 +23,7 @@ Intent = Literal[
     "claims",
     "summary",
     "history",
+    "ticket_status",
     "ticket",
     "advisor",
     "unsupported",
@@ -30,7 +31,15 @@ Intent = Literal[
     "refuse",
 ]
 PRIVATE = frozenset(
-    {"my_policy", "owned_coverage", "claims", "summary", "history", "ticket"}
+    {
+        "my_policy",
+        "owned_coverage",
+        "claims",
+        "summary",
+        "history",
+        "ticket_status",
+        "ticket",
+    }
 )
 
 
@@ -102,8 +111,29 @@ BOUNDARY = re.compile(
     r"(?:[,;?.] *| +and +| +also +)(?:and +)?(?:also +)?(?=(?:what|by when|when|where|how|is|are|can|do|does|has|show|list|track|check|raise|open|create|file|could|would|please|compare|tell)\b)",
     re.IGNORECASE,
 )
+_SHOW = r"(?:show|fetch|get|list|view|check|tell)(?: me)?"
+_WHAT = r"(?:what is|what's)"
+_PLAN = r"(?:policy|plan)"
 OWN_POLICY = re.compile(
-    r"(?:please )?(?:show|fetch|get|list|download|view)(?: me)? my (?:policy|policies)(?: details)?"
+    rf"(?:{_SHOW}|download|can i see) (?:all )?my (?:current |active )?(?:policy|policies|plans?)(?: details| status| number)?"
+    rf"|{_WHAT} (?:the )?(?:status|start date|end date|expiry date|expiration date) of my {_PLAN}"
+    rf"|{_WHAT} my (?:current )?{_PLAN}(?: status| number| start date| end date| expiry date| expiration date)?"
+    rf"|when (?:does|will|did) my {_PLAN} (?:start|end|expire)"
+    rf"|is my {_PLAN} (?:still )?(?:active|valid|expired)"
+    rf"|has my {_PLAN} expired|do i have an? (?:active )?{_PLAN}"
+    rf"|(?:which|what) {_PLAN} (?:do i have|am i on|did i buy)"
+)
+# These questions lack the possessive marker used by OWN_CLAIM below.
+CLAIM_READ = re.compile(
+    r"(?:do i have|have i (?:filed|made|submitted)) (?:any |a )?(?:pending )?claims?"
+    r"|how many (?:pending )?claims (?:do i have|have i (?:filed|made|submitted))"
+)
+_TICKET = r"(?:support )?tickets?"
+TICKET_READ = re.compile(
+    rf"(?:{_SHOW}|track|can i see) (?:all )?my {_TICKET}(?: status| history)?"
+    rf"|(?:{_WHAT}|where is) (?:the status of my {_TICKET}|my {_TICKET} status)"
+    rf"|(?:do i have|have i raised) (?:any |a )?{_TICKET}"
+    rf"|(?:is my|has my) {_TICKET} (?:been )?(?:open|closed|resolved)"
 )
 # Only allow a narrow standalone status request alongside a write. Free-form
 # read classification must never extend the ticket authorization grammar.
@@ -114,7 +144,8 @@ TICKET_CLAIM_READ = re.compile(
 # Offline fallback uses the subject of a question rather than a list of sentences.
 OWN_CLAIM = re.compile(r"\b(?:my|our) (?:\w+ ){0,2}claims?\b")
 THIRD_PARTY = re.compile(
-    r"\b(?:another|other customers?|someone else|neighbou?r|their|his|her|\w+'s (?:claims?|payments?|polic(?:y|ies)))\b"
+    r"\b(?:another|other customers?|someone else|neighbou?r|their|his|her|"
+    r"\w+'s (?:next |last |overdue |pending )?(?:claims?|payments?|install?ments?|premiums?|polic(?:y|ies)|(?:support )?tickets?))\b"
 )
 SENSITIVE = re.compile(
     r"\b(?:customer id|policy number|card number|cvv|otp|password|database|records|all customers|all claims|every policyholder)\b"
@@ -127,13 +158,23 @@ ADVISOR = re.compile(
 )
 
 
+def account_read(text: str) -> Intent | None:
+    """Recognize complete read requests before applying public context or using a model."""
+    q = payment_chat.normalized(text)
+    if OWN_POLICY.fullmatch(q):
+        return "my_policy"
+    if CLAIM_READ.fullmatch(q):
+        return "claims"
+    if TICKET_READ.fullmatch(q):
+        return "ticket_status"
+    return payment_chat.intent(text)
+
+
 def classify_part(q: str) -> Intent | None:
     if payment_chat.public_terms(q):
         return "policy"
-    if kind := payment_chat.intent(q):
+    if kind := account_read(q):
         return kind
-    if OWN_POLICY.fullmatch(q):
-        return "my_policy"
     if escalation.requested_topic(q):
         return "ticket"
     if OWN_CLAIM.search(q) and not public.FILING.search(q):
@@ -206,7 +247,7 @@ def signals(text: str) -> tuple[Intent, ...]:
     requests = split_request(q)
     intents = [intent for intent, _ in requests]
     # Preserve whole-turn injection checks even when one part requests an owned policy.
-    guarded = " ".join(part for _, part in requests if not OWN_POLICY.fullmatch(part))
+    guarded = " ".join(part for label, part in requests if label != "my_policy")
     if "refuse" in intents or public.BLOCK.search(guarded):
         return ("refuse",)
     # A conditional or unclear fragment must not authorize a write.
@@ -250,11 +291,7 @@ def needs_model(text: str) -> bool:
         or "ticket" in q
     ):
         return False
-    if (
-        payment_chat.public_terms(q)
-        or payment_chat.intent(q)
-        or OWN_POLICY.fullmatch(q)
-    ):
+    if payment_chat.public_terms(q) or account_read(q):
         return False
     if BOUNDARY.search(q):
         # Punctuation can separate background from its question. Preserve

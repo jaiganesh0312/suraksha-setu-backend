@@ -12,7 +12,7 @@ _REQUEST = re.compile(
     re.IGNORECASE,
 )
 _HELP = re.compile(
-    r"how (?:do i|can i|to) (?:raise|file|open|create) a (?:support )?ticket"
+    r"how (?:do i|can i|to) (?:(?:raise|file|open|create) a (?:support )?ticket|contact (?:customer )?support)"
     r"(?: (?:for|under|with) setu (?:basic|family|senior))?",
     re.IGNORECASE,
 )

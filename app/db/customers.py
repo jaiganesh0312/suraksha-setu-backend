@@ -131,6 +131,15 @@ def claims_for(conn, owner, claim_id=None):
         ).fetchall()
 
 
+def ticket_statuses_for(conn, owner):
+    with conn.cursor(row_factory=dict_row) as cur:
+        return cur.execute(
+            """SELECT id, topic, status FROM tickets
+            WHERE customer_id=%s ORDER BY created_at DESC, id""",
+            (owner,),
+        ).fetchall()
+
+
 def open_ticket(conn, owner, topic, reference="", description=""):
     from uuid import uuid4
 

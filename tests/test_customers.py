@@ -186,6 +186,7 @@ def test_mcp_transport(client):
         "get_claim_status",
         "get_payment_summary",
         "get_payment_history",
+        "get_ticket_status",
         "create_ticket",
     }
     for item in tools:
@@ -325,6 +326,23 @@ def test_payment_chat(client, snapshot, monkeypatch):
         ("How much do I need to pay?", "Total outstanding INR 3,300"),
         ("How many installments have I paid?", "You paid INR 200 of INR 500"),
         ("Show my payment history.", "INR 200"),
+        ("Can you show me my payment history?", "INR 200"),
+        ("What's my payment frequency?", "monthly"),
+        ("How much is my premium?", "₹6,000"),
+        ("How much is my next installment?", "₹500 is due on 05 Jan 2027"),
+        ("What is my next due date?", "05 Jan 2027"),
+        ("How much is due today?", "₹300 is due now"),
+        ("How much have I paid so far?", "Total paid INR 2,700"),
+        ("What's my remaining premium?", "Total outstanding INR 3,300"),
+        ("How many installments have I paid so far?", "5 of 12"),
+        ("Which installments are still pending?", "₹200 of ₹500 paid · ₹300 left"),
+        ("Have I paid all my installments?", "7 of 12 installments remaining"),
+        ("Show me my payment schedule", "Installment 1 · 05 Jul 2026"),
+        ("Show my paid installments", "5 of 12 installments paid in full"),
+        ("Can I pay my installment early?", "confirm an early payment"),
+        ("How do I pay my next installment?", "Open Installments"),
+        ("Did my last payment go through?", "Open Payments"),
+        ("Any failed payments?", "No failed payments"),
     ]:
         body = {"message": question}
         assert http.post("/chat", json=body).json()["status"] == "refused"
@@ -453,6 +471,56 @@ def test_last_payment_after_next_due(client, snapshot):
         headers=member,
     ).json()
     assert refused["status"] == "refused"
+
+
+def test_overdue_installments_are_live_and_owner_only(client, snapshot):
+    http, conn = client
+    member = login(client, "0000000081")
+    other = login(client, "0000000083")
+    question = {"message": "Is my installment overdue?"}
+    guest = http.post("/chat", json=question).json()
+    assert guest["branches"][0]["status"] == "login" and "₹" not in guest["answer"]
+
+    def ask(headers, **context):
+        response = http.post("/chat", json={**question, **context}, headers=headers)
+        assert response.headers["cache-control"] == "no-store"
+        data = response.json()
+        assert data["path"] == "payment" and not data["citations"]
+        return data["answer"]
+
+    partial = "₹300 is overdue on installment 6. It was due on 05 Dec 2026."
+    assert ask(member) == partial
+    assert (
+        ask(member, plan_context="Setu Family", benefit_context="premium installments")
+        == partial
+    )
+    assert ask(other) == (
+        "No installments are overdue. Your next installment of ₹7,700 is due on 01 Mar 2027."
+    )
+    assert ask(login(client, "0000000004")) == (
+        "No installments are overdue. All installments are paid. No further payment is scheduled."
+    )
+    conn.execute(
+        "INSERT INTO payments VALUES ('PAY9106','POL0081',6,300,'paid','2026-12-25')"
+    )
+    assert ask(member) == (
+        "No installments are overdue. Your next installment of ₹500 is due on 05 Jan 2027."
+    )
+    assert ask(login(client, "0000000099")) == "No policy was found for your account."
+
+
+def test_multiple_overdue_installments(client, snapshot):
+    http, conn = client
+    headers = login(client, "0000000081")
+    conn.execute("DELETE FROM payments WHERE id='PAY0085'")
+    reply = http.post(
+        "/chat", json={"message": "Show me my overdue installments"}, headers=headers
+    ).json()
+    assert reply["answer"].splitlines() == [
+        "₹800 is overdue across 2 installments.",
+        "Installment 5 · ₹500 due on 05 Nov 2026",
+        "Installment 6 · ₹300 due on 05 Dec 2026",
+    ]
 
 
 def test_payment_frequencies(client, snapshot):
@@ -636,6 +704,69 @@ def test_failed_coverage_preserves_claim_and_payment(client, monkeypatch, snapsh
     ]
     backend.retrieve.assert_not_called()
     backend.router.generate.assert_not_called()
+
+
+def test_account_questions_override_public_hints(client):
+    http, _ = client
+    member = login(client, "0000000007")
+    for message, path, content in (
+        ("What is my policy status?", "my_policy", "POL0007"),
+        ("Can you show me my policy details?", "my_policy", "POL0007"),
+        ("When does my plan expire?", "my_policy", "POL0007"),
+        ("Do I have any pending claims?", "claims", "CLM0002"),
+        ("How many claims have I made?", "claims", "You have 1 claim."),
+    ):
+        body = {
+            "message": message,
+            "plan_context": "Setu Family",
+            "benefit_context": "room rent",
+        }
+        guest = http.post("/chat", json=body).json()
+        assert guest["branches"][0]["status"] == "login"
+        reply = http.post("/chat", json=body, headers=member).json()
+        assert reply["path"] == path and content in reply["answer"]
+    rejected = http.post(
+        "/chat",
+        json={"message": "Do I have any pending claims?"},
+        headers=login(client, "0000000004"),
+    ).json()
+    assert rejected["answer"] == "No claims are awaiting review or a decision."
+
+
+def test_ticket_status_is_read_only_and_owner_scoped(client):
+    http, conn = client
+    member = login(client, "0000000007")
+    other = login(client, "0000000004")
+    query = {"message": "What is the status of my support ticket?"}
+    assert http.post("/chat", json=query).json()["branches"][0]["status"] == "login"
+    assert (
+        http.post("/chat", json={"message": "How do I contact support?"}).json()["path"]
+        == "rule"
+    )
+    assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (0,)
+    ticket = http.post(
+        "/me/tickets",
+        headers=member,
+        json={"topic": "policy", "description": "Private message"},
+    ).json()["ticket"]
+    result = http.post("/chat", json=query, headers=member)
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json()["path"] == "ticket_status" and result.json()["ticket"] is None
+    assert (
+        ticket["id"] in result.text
+        and "open" in result.text
+        and "Private message" not in result.text
+    )
+    assert (
+        "No support tickets"
+        in http.post("/chat", json=query, headers=other).json()["answer"]
+    )
+    assert tool(http, other, "get_ticket_status")["structuredContent"] == {
+        "tickets": []
+    }
+    conn.execute("UPDATE tickets SET status='closed' WHERE id=%s", (ticket["id"],))
+    assert "closed" in http.post("/chat", json=query, headers=member).json()["answer"]
+    assert conn.execute("SELECT count(*) FROM tickets").fetchone() == (1,)
 
 
 def test_chat_ticket_ownership_retry_and_topics(client, monkeypatch):

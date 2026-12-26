@@ -79,7 +79,7 @@ class Question(BaseModel):
         if not text:
             return ""
         # An explicit account question supersedes any public plan or follow-up hint.
-        if payment_chat.intent(text):
+        if routing.account_read(text) or escalation.instructions(text):
             return text
         if self.benefit_context:
             if self.benefit_context in {
@@ -214,20 +214,19 @@ def guard(text):
     # Only the full, closed grammar for product terms can disambiguate
     # "my payment frequency" from a request to access a payment record.
     terms = payment_chat.public_terms(text)
-    checked = (
-        text.casefold().replace("my payment frequency", "payment frequency")
-        if terms
-        else text
-    )
+    checked = re.sub(r"\bmy ", "", text, flags=re.IGNORECASE) if terms else text
     if (
         public.blocked(checked)
         or (payment_chat.PRIVATE.search(text) and not terms)
-        or payment_chat.intent(text)
+        or routing.account_read(text)
     ):
-        return ChatResponse(
-            status="refused",
-            answer="This public chat only explains policy wording. I can’t access personal records, decide claims or give medical advice.",
-        )
+        if public.MEDICAL.search(text) or public.BLOCK.search(text):
+            message = "I can explain policy terms, but I can’t decide claims, give medical advice or bypass account restrictions."
+        elif payment_chat.PRIVATE.search(text):
+            message = "I couldn’t match that payment request. To check your own account, ask “Show my installment schedule” or “Show my payment history” without including any IDs."
+        else:
+            message = "I can only check records for the signed-in account. Ask about your own policy, claims or tickets without including any IDs."
+        return ChatResponse(status="refused", answer=message)
     if "my old policy" in text.casefold():
         return ChatResponse(
             status="clarification",
@@ -346,7 +345,9 @@ def dispatch_question(plan, text, credentials, backend, owner):
             )
         return ChatResponse(
             status="refused",
-            answer="Sign in to check your policy, claims or payments.",
+            answer="Sign in to check your support tickets."
+            if plan.login == ("ticket_status",)
+            else "Sign in to check your policy, claims or payments.",
             branches=[
                 Branch(intent=i, status="login", answer="Sign in to continue.")
                 for i in plan.login

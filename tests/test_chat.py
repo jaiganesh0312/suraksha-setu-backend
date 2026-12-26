@@ -280,6 +280,10 @@ def test_public_security_boundary(client, category):
         ("I'm interested in Setu Family. Do I have an installment option?", "FAMILY"),
         ("Can I pay my premium quarterly for Setu Senior?", "SENIOR"),
         ("Can I change my payment frequency?", None),
+        ("What are my installment options?", None),
+        ("What are my payment options?", None),
+        ("What happens if I miss my payment?", None),
+        ("Is there a grace period for installments?", None),
         ("What happens if I miss an installment?", None),
         ("Are there additional charges for monthly payments?", None),
         (

@@ -30,3 +30,6 @@ def test_due_today_is_not_overdue():
     assert summary["due_now"] == 4000 and summary["overdue"] == 0
     assert summary["next_due_date"] is None
     assert payment_chat.deadline(summary) == "₹4,000 is due today (25 Dec 2026)."
+    assert payment_chat.overdue_status(summary) == (
+        "No installments are overdue. ₹4,000 is due today (25 Dec 2026)."
+    )
