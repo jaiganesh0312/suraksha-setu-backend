@@ -912,7 +912,7 @@ def test_checkout_key_rotation(client, monkeypatch):
     import httpx
 
     http, conn = client
-    headers = login(client, "0000000004")
+    headers = login(client, "0009999832")
     for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
         monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_first")
     monkeypatch.setattr("app.api.checkout.gateway_paid", lambda *args: False)
@@ -944,3 +944,99 @@ def test_checkout_key_rotation(client, monkeypatch):
     conn.execute("UPDATE checkouts SET gateway_key_hash=NULL")
     assert checkout() == "order_3"
     assert calls == ["rzp_test_first", "rzp_test_second", "rzp_test_second"]
+
+
+@pytest.mark.parametrize(
+    "plan,age,annual",
+    [("BASIC", 23, 6000), ("FAMILY", 33, 11000), ("SENIOR", 50, 30800)],
+)
+@pytest.mark.parametrize(
+    "frequency,count,rate",
+    [
+        ("annual", 1, 11000),
+        ("half_yearly", 2, 5750),
+        ("quarterly", 4, 2900),
+        ("monthly", 12, 1000),
+    ],
+)
+def test_billing_choices(
+    client, monkeypatch, plan, age, annual, frequency, count, rate
+):
+    import httpx, hmac, json
+
+    http, conn = client
+    headers = login(client, "0009999888")
+    for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+        monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_fixture")
+
+    def create(url, **kwargs):
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={"id": "order_" + kwargs["json"]["receipt"], **kwargs["json"]},
+        )
+
+    monkeypatch.setattr(httpx, "post", create)
+    monkeypatch.setattr("app.api.checkout.gateway_paid", lambda *args: False)
+
+    def buy(code, freq):
+        return http.post(
+            "/me/checkout",
+            headers=headers,
+            json={"plan": code, "age": age, "frequency": freq},
+        )
+
+    def capture(order):
+        raw = json.dumps(
+            {
+                "event": "payment.captured",
+                "payload": {
+                    "payment": {
+                        "entity": {
+                            "order_id": order["order_id"],
+                            "status": "captured",
+                            "captured": True,
+                            "amount": order["amount"],
+                            "currency": "INR",
+                        }
+                    }
+                },
+            }
+        ).encode()
+        return http.post(
+            "/webhooks/razorpay",
+            content=raw,
+            headers={
+                "X-Razorpay-Signature": hmac.new(
+                    b"rzp_test_fixture", raw, "sha256"
+                ).hexdigest()
+            },
+        )
+
+    order = buy(plan, frequency).json()
+    cost = (annual * rate + 5500) // 11000
+    assert order["amount"] == cost * 100
+    another = buy(plan, "annual" if count > 1 else "monthly").json()
+    assert capture(order).status_code == 200
+    assert capture(order).status_code == 200
+    assert capture(another).status_code == 409
+    assert buy(plan, "quarterly").status_code == 409
+    assert buy("FAMILY" if plan != "FAMILY" else "BASIC", "annual").status_code == 200
+    (summary,) = http.get("/me/payments/summary", headers=headers).json()["summaries"]
+    assert summary["premium"] == cost * count and summary["frequency"] == frequency
+    assert (
+        summary["paid_installments"] == 1
+        and summary["remaining_installments"] == count - 1
+    )
+    assert summary["outstanding"] == cost * (count - 1)
+    if count > 1:
+        next_order = http.post(
+            "/me/checkout", headers=headers, json={"policy": summary["policy_id"]}
+        ).json()
+        assert capture(next_order).status_code == 200
+        assert (
+            http.get("/me/payments/summary", headers=headers).json()["summaries"][0][
+                "paid_installments"
+            ]
+            == 2
+        )

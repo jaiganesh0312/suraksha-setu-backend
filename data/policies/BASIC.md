@@ -50,6 +50,6 @@ You may cancel within 30 days of purchase for a full refund if no claim has been
 Raise a ticket. If it is not resolved in 15 days, it is escalated to a human officer.
 
 ## 11. Premium payment and installments
-You can pay the annual premium in full or in monthly, quarterly or half-yearly installments. There is no additional charge for paying in installments.
+You can pay the annual premium in full or in monthly, quarterly or half-yearly installments. For new purchases, installments cost more. For each INR 11,000 of age-adjusted annual premium, pay 2 half-yearly installments of INR 5,750, 4 quarterly installments of INR 2,900 or 12 monthly installments of INR 1,000. Scale each payment proportionally and round to the nearest rupee. Existing schedules stay unchanged.
 If you miss a premium payment, the grace period is 15 days for monthly payments and 30 days for quarterly, half-yearly or annual payments.
 You can change the payment frequency only at renewal.

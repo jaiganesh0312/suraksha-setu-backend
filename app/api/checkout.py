@@ -4,12 +4,13 @@ import hashlib
 import hmac
 import json
 from uuid import uuid4
+from typing import Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 from app.api.auth import DB, Owner, AuthSettings, demo_only
-from app.db.payments import summaries_for, today
+from app.db.payments import COUNTS, schedule, summaries_for, today
 
 router = APIRouter()
 
@@ -24,6 +25,7 @@ class Order(BaseModel):
     model_config = ConfigDict(extra="forbid")
     policy: str = ""
     plan: str = ""
+    frequency: Literal["annual", "half_yearly", "quarterly", "monthly"] = "annual"
     age: int = Field(default=0, ge=0, le=120)
 
 
@@ -31,6 +33,26 @@ def quote(base, age):
     return (
         base * (10 if age <= 35 else 14 if age <= 50 else 19 if age <= 60 else 25) // 10
     )
+
+
+def installment_price(annual, frequency):
+    rate = {"annual": 11000, "half_yearly": 5750, "quarterly": 2900, "monthly": 1000}[
+        frequency
+    ]
+    return (annual * rate + 5500) // 11000
+
+
+def check_overlap(conn, customer, plan, day):
+    # Serialize checkouts and webhook activations across distinct orders.
+    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
+    if conn.execute(
+        """SELECT 1 FROM policies WHERE customer_id=%s AND plan_id=%s
+        AND status='active' AND start_date<=%s::date+364 AND end_date>=%s LIMIT 1""",
+        (customer, plan, day, day),
+    ).fetchone():
+        raise HTTPException(
+            409, "You already have this plan for the selected period. View My policies."
+        )
 
 
 def gateway_paid(config, reference, order_id, amount):
@@ -97,8 +119,12 @@ def checkout(body: Order, conn: DB, customer: Owner):
     if bool(body.plan) == bool(body.policy):
         raise HTTPException(422, "Choose a plan or an installment.")
     reference = uuid4().hex
-    conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
     if body.policy:
+        if body.frequency != "annual":
+            raise HTTPException(
+                422, "Existing billing schedules cannot be changed at checkout."
+            )
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
         name = conn.execute(
             "SELECT s.name FROM policies p JOIN plans s ON s.id=p.plan_id WHERE p.id=%s AND p.customer_id=%s FOR UPDATE OF p",
             (body.policy, customer),
@@ -119,8 +145,10 @@ def checkout(body: Order, conn: DB, customer: Owner):
         ).fetchone()
         if not plan or not plan[1]["min_age"] <= body.age <= plan[1]["max_age"]:
             raise HTTPException(422, "Check your age and plan.")
-        number, amount = 1, quote(plan[0], body.age)
-        description = f"{plan[2]} · Annual premium"
+        check_overlap(conn, customer, body.plan, today())
+        number, amount = 1, installment_price(quote(plan[0], body.age), body.frequency)
+        label = body.frequency.replace("_", "-")
+        description = f"{plan[2]} · {label} premium (1/{COUNTS[body.frequency]})"
 
     def options(receipt, order_id):
         return {
@@ -134,18 +162,22 @@ def checkout(body: Order, conn: DB, customer: Owner):
 
     # The gateway identifier column holds both legacy plink_ and new order_ IDs.
     key_hash = hashlib.sha256(config.razorpay_key_id.encode()).digest()
-    previous = conn.execute(
-        """SELECT id,amount,link FROM checkouts WHERE customer_id=%s AND policy=%s AND plan=%s
-        AND installment=%s AND gateway_key_hash=%s AND paid=false AND starts_with(link, 'order_') AND amount=%s""",
-        (customer, body.policy, body.plan, number, key_hash, amount),
-    ).fetchone()
-    if previous:
-        if gateway_paid(config, previous[0], previous[2], amount):
+    orders = conn.execute(
+        """SELECT id,amount,link,frequency FROM checkouts WHERE customer_id=%s AND policy=%s AND plan=%s
+        AND installment=%s AND gateway_key_hash=%s AND paid=false AND starts_with(link, 'order_')""",
+        (customer, body.policy, body.plan, number, key_hash),
+    ).fetchall()
+    previous = None
+    for ref, cost, order_id, frequency in orders:
+        if gateway_paid(config, ref, order_id, cost):
             raise HTTPException(
                 409,
                 "Razorpay already received this payment. Awaiting the signed webhook. Do not pay again.",
             )
-        return options(previous[0], previous[2])
+        if cost == amount and frequency == body.frequency:
+            previous = options(ref, order_id)
+    if previous:
+        return previous
     try:
         result = httpx.post(
             "https://api.razorpay.com/v1/orders",
@@ -169,8 +201,8 @@ def checkout(body: Order, conn: DB, customer: Owner):
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
         raise HTTPException(502, "Could not create checkout. Try again.") from None
     conn.execute(
-        """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash,frequency)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             reference,
             customer,
@@ -181,6 +213,7 @@ def checkout(body: Order, conn: DB, customer: Owner):
             order["id"],
             "",
             key_hash,
+            body.frequency,
         ),
     )
     return options(reference, order["id"])
@@ -264,14 +297,19 @@ async def webhook(request: Request, conn: DB):
     day = today()
     policy = row["policy"] or "POL" + row["id"]
     if row["plan"]:
+        check_overlap(conn, row["customer_id"], row["plan"], day)
+        frequency = row["frequency"]
+        total = row["amount"] * COUNTS[frequency]
         conn.execute(
-            """INSERT INTO policies(id,customer_id,plan_id,start_date,end_date,premium,status)
-            VALUES (%s,%s,%s,%s,%s::date+364,%s,'active')""",
-            (policy, row["customer_id"], row["plan"], day, day, row["amount"]),
+            """INSERT INTO policies(id,customer_id,plan_id,start_date,end_date,premium,status,frequency)
+            VALUES (%s,%s,%s,%s,%s::date+364,%s,'active',%s)""",
+            (policy, row["customer_id"], row["plan"], day, day, total, frequency),
         )
-        conn.execute(
-            "INSERT INTO installments VALUES (%s,1,%s,%s)", (policy, day, row["amount"])
-        )
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO installments(policy_id,number,due_date,amount) VALUES (%s,%s,%s,%s)",
+                ((policy, *item) for item in schedule(day, total, frequency)),
+            )
     else:
         conn.execute("SELECT id FROM policies WHERE id=%s FOR UPDATE", (policy,))
         summary = summaries_for(conn, row["customer_id"], policy)

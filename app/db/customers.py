@@ -63,6 +63,7 @@ def seed(conn):
             );
         """)
         cur.execute(Path(__file__).with_name("email_auth.sql").read_text())
+        cur.execute(Path(__file__).with_name("checkout_frequency.sql").read_text())
         for plan in json.loads((DATA / "plans.json").read_text()):
             cur.execute(
                 """INSERT INTO plans (id,name,si,base,rules)

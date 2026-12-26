@@ -301,7 +301,7 @@ def test_buyer_payment_terms(client, question, plan):
             for wording in [
                 "15 days",
                 "30 days",
-                "no additional charge",
+                "installments cost more",
                 "only at renewal",
                 "half-yearly",
             ]
