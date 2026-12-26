@@ -758,7 +758,7 @@ def test_portal_checkout(client, monkeypatch):
     def create(url, **kwargs):
         return httpx.Response(
             200,
-            json={"id": "plink_demo", "short_url": "https://example.org"},
+            json={"id": "order_demo", **kwargs["json"]},
             request=httpx.Request("POST", url),
         )
 
@@ -772,15 +772,65 @@ def test_portal_checkout(client, monkeypatch):
         )
     assert not http.get("/me/policy", headers=headers).json()["policies"]
     ref = conn.execute("SELECT id FROM checkouts").fetchone()[0]
-    link = {
-        "reference_id": ref,
-        "id": "plink_demo",
+    proof = {
+        "receipt": ref,
+        "razorpay_order_id": "order_demo",
+        "razorpay_payment_id": "pay_demo",
+        "razorpay_signature": "0" * 64,
+    }
+
+    def verify():
+        return http.post("/me/checkout/verify", headers=headers, json=proof)
+
+    assert verify().status_code == 403
+    proof["razorpay_signature"] = hmac.new(
+        b"rzp_test_fixture", b"order_demo|pay_demo", "sha256"
+    ).hexdigest()
+    assert verify().json() == {"paid": False}
+    assert not http.get("/me/policy", headers=headers).json()["policies"]
+    other = login(client, "0000000004")
+    assert (
+        http.post("/me/checkout/verify", headers=other, json=proof).status_code == 404
+    )
+
+    def paid_order(url, **kwargs):
+        return httpx.Response(
+            200,
+            request=httpx.Request("GET", url),
+            json={
+                "receipt": ref,
+                "id": "order_demo",
+                "amount": 3080000,
+                "amount_paid": 3080000,
+                "currency": "INR",
+                "status": "paid",
+            },
+        )
+
+    monkeypatch.setattr(httpx, "get", paid_order)
+    assert http.get("/me/checkout/pending", headers=other).json() == {"pending": []}
+    assert (
+        http.get("/me/checkout/pending", headers=headers).json()["pending"][0]["amount"]
+        == 30800
+    )
+    assert (
+        http.post(
+            "/me/checkout", headers=headers, json={"plan": "SENIOR", "age": 50}
+        ).status_code
+        == 409
+    )
+    assert not http.get("/me/policy", headers=headers).json()["policies"]
+    assert not http.get("/me/payments/history", headers=headers).json()["payments"]
+    payment = {
+        "id": "pay_demo",
+        "order_id": "order_demo",
         "currency": "INR",
-        "amount_paid": 3080000,
-        "status": "paid",
+        "amount": 3080000,
+        "status": "captured",
+        "captured": True,
     }
     raw = json.dumps(
-        {"event": "payment_link.paid", "payload": {"payment_link": {"entity": link}}}
+        {"event": "payment.captured", "payload": {"payment": {"entity": payment}}}
     ).encode()
     assert http.post("/webhooks/razorpay", content=raw).status_code == 403
     sig = hmac.new(b"rzp_test_fixture", raw, "sha256").hexdigest()
@@ -794,6 +844,8 @@ def test_portal_checkout(client, monkeypatch):
     assert (
         len(http.get("/me/payments/history", headers=headers).json()["payments"]) == 1
     )
+    assert verify().json() == {"paid": True}
+    assert http.get("/me/checkout/pending", headers=headers).json() == {"pending": []}
     assert http.post("/auth/logout", headers=headers).status_code == 200
     assert http.get("/me/profile", headers=headers).status_code == 401
 
@@ -854,3 +906,41 @@ def test_email_delivery(monkeypatch):
         assert message["To"] == "member@example.org"
         assert "037519" in message.get_content()
         assert "037519" not in message["Subject"]
+
+
+def test_checkout_key_rotation(client, monkeypatch):
+    import httpx
+
+    http, conn = client
+    headers = login(client, "0000000004")
+    for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+        monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_first")
+    monkeypatch.setattr("app.api.checkout.gateway_paid", lambda *args: False)
+    calls = []
+
+    def create(url, **kwargs):
+        calls.append(kwargs["auth"][0])
+        return httpx.Response(
+            200,
+            request=httpx.Request("POST", url),
+            json={
+                "id": f"order_{len(calls)}",
+                **kwargs["json"],
+            },
+        )
+
+    monkeypatch.setattr(httpx, "post", create)
+
+    def checkout():
+        result = http.post(
+            "/me/checkout", headers=headers, json={"plan": "BASIC", "age": 30}
+        )
+        assert result.status_code == 200
+        return result.json()["order_id"]
+
+    assert checkout() == checkout() == "order_1"
+    monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_second")
+    assert checkout() == checkout() == "order_2"
+    conn.execute("UPDATE checkouts SET gateway_key_hash=NULL")
+    assert checkout() == "order_3"
+    assert calls == ["rzp_test_first", "rzp_test_second", "rzp_test_second"]

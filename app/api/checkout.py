@@ -1,4 +1,4 @@
-"""Test-only hosted checkout. Only signed events can post receipts."""
+"""Test-only Standard Checkout. Only signed events can post receipts."""
 
 import hashlib
 import hmac
@@ -33,6 +33,56 @@ def quote(base, age):
     )
 
 
+def gateway_paid(config, reference, order_id, amount):
+    """Read-only status for the UI. Only the signed webhook can post a payment."""
+    try:
+        response = httpx.get(
+            "https://api.razorpay.com/v1/orders/" + order_id,
+            auth=(config.razorpay_key_id, config.razorpay_key_secret),
+            timeout=5,
+        )
+        response.raise_for_status()
+        order = response.json()
+        if (
+            order["id"] != order_id
+            or order["receipt"] != reference
+            or order["currency"] != "INR"
+            or order["amount"] != amount * 100
+        ):
+            raise ValueError()
+        if order["status"] == "paid" and order["amount_paid"] == amount * 100:
+            return True
+        if order["status"] in ("created", "attempted") and order["amount_paid"] == 0:
+            return False
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        pass
+    raise HTTPException(
+        503, "Unable to check this order. Check payment status before retrying."
+    )
+
+
+@router.get("/me/checkout/pending", dependencies=[Depends(demo_only)])
+def pending(conn: DB, customer: Owner):
+    config = Gateway()
+    if (
+        not config.razorpay_key_id.startswith("rzp_test_")
+        or not config.razorpay_key_secret
+    ):
+        return {"pending": []}
+    rows = conn.execute(
+        """SELECT c.id,c.link,c.amount,s.name,c.policy FROM checkouts c
+        LEFT JOIN plans s ON s.id=c.plan
+        WHERE c.customer_id=%s AND NOT c.paid AND starts_with(c.link,'order_')
+        AND c.gateway_key_hash=%s""",
+        (customer, hashlib.sha256(config.razorpay_key_id.encode()).digest()),
+    ).fetchall()
+    result = []
+    for ref, order_id, amount, name, policy in rows:
+        if gateway_paid(config, ref, order_id, amount):
+            result.append({"plan": name, "policy": policy, "amount": amount})
+    return {"pending": result}
+
+
 @router.post("/me/checkout", dependencies=[Depends(demo_only)])
 def checkout(body: Order, conn: DB, customer: Owner):
     config = Gateway()
@@ -49,6 +99,10 @@ def checkout(body: Order, conn: DB, customer: Owner):
     reference = uuid4().hex
     conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
     if body.policy:
+        name = conn.execute(
+            "SELECT s.name FROM policies p JOIN plans s ON s.id=p.plan_id WHERE p.id=%s AND p.customer_id=%s FOR UPDATE OF p",
+            (body.policy, customer),
+        ).fetchone()
         rows = summaries_for(conn, customer, body.policy)
         item = (
             next((i for i in rows[0]["installments"] if i["balance"]), None)
@@ -58,41 +112,65 @@ def checkout(body: Order, conn: DB, customer: Owner):
         if not item:
             raise HTTPException(409, "No open installment found.")
         number, amount = item["number"], item["balance"]
+        description = f"{name[0]} · Installment {number}"
     else:
         plan = conn.execute(
-            "SELECT base,rules FROM plans WHERE id=%s", (body.plan,)
+            "SELECT base,rules,name FROM plans WHERE id=%s", (body.plan,)
         ).fetchone()
         if not plan or not plan[1]["min_age"] <= body.age <= plan[1]["max_age"]:
             raise HTTPException(422, "Check your age and plan.")
         number, amount = 1, quote(plan[0], body.age)
+        description = f"{plan[2]} · Annual premium"
+
+    def options(receipt, order_id):
+        return {
+            "key": config.razorpay_key_id,
+            "order_id": order_id,
+            "receipt": receipt,
+            "amount": amount * 100,
+            "currency": "INR",
+            "description": description,
+        }
+
+    # The gateway identifier column holds both legacy plink_ and new order_ IDs.
+    key_hash = hashlib.sha256(config.razorpay_key_id.encode()).digest()
     previous = conn.execute(
-        """SELECT url,amount FROM checkouts WHERE customer_id=%s AND policy=%s AND plan=%s
-        AND installment=%s AND paid=false""",
-        (customer, body.policy, body.plan, number),
+        """SELECT id,amount,link FROM checkouts WHERE customer_id=%s AND policy=%s AND plan=%s
+        AND installment=%s AND gateway_key_hash=%s AND paid=false AND starts_with(link, 'order_') AND amount=%s""",
+        (customer, body.policy, body.plan, number, key_hash, amount),
     ).fetchone()
     if previous:
-        if previous[1] != amount:
-            raise HTTPException(409, "An earlier checkout is pending. Contact support.")
-        return {"url": previous[0]}
+        if gateway_paid(config, previous[0], previous[2], amount):
+            raise HTTPException(
+                409,
+                "Razorpay already received this payment. Awaiting the signed webhook. Do not pay again.",
+            )
+        return options(previous[0], previous[2])
     try:
         result = httpx.post(
-            "https://api.razorpay.com/v1/payment_links",
+            "https://api.razorpay.com/v1/orders",
             auth=(config.razorpay_key_id, config.razorpay_key_secret),
             timeout=10,
             json={
                 "amount": amount * 100,
                 "currency": "INR",
-                "reference_id": reference,
-                "description": "SurakshaSetu test premium",
+                "receipt": reference,
             },
         )
         result.raise_for_status()
-        link = result.json()
-    except (httpx.HTTPError, ValueError):
+        order = result.json()
+        if not (
+            order["id"].startswith("order_")
+            and order["amount"] == amount * 100
+            and order["currency"] == "INR"
+            and order["receipt"] == reference
+        ):
+            raise ValueError("Mismatched order")
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
         raise HTTPException(502, "Could not create checkout. Try again.") from None
     conn.execute(
-        """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+        """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
         (
             reference,
             customer,
@@ -100,11 +178,44 @@ def checkout(body: Order, conn: DB, customer: Owner):
             body.plan,
             number,
             amount,
-            link["id"],
-            link["short_url"],
+            order["id"],
+            "",
+            key_hash,
         ),
     )
-    return {"url": link["short_url"]}
+    return options(reference, order["id"])
+
+
+class Confirmation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    receipt: str = Field(pattern=r"^[0-9a-f]{32}$")
+    razorpay_order_id: str = Field(pattern=r"^order_[a-zA-Z0-9]+$", max_length=80)
+    razorpay_payment_id: str = Field(pattern=r"^pay_[a-zA-Z0-9]+$", max_length=80)
+    razorpay_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+@router.post("/me/checkout/verify", dependencies=[Depends(demo_only)])
+def verify_checkout(body: Confirmation, conn: DB, customer: Owner):
+    config = Gateway()
+    row = conn.execute(
+        "SELECT link,paid FROM checkouts WHERE id=%s AND customer_id=%s AND gateway_key_hash=%s",
+        (
+            body.receipt,
+            customer,
+            hashlib.sha256(config.razorpay_key_id.encode()).digest(),
+        ),
+    ).fetchone()
+    if not row or not config.razorpay_key_secret or row[0] != body.razorpay_order_id:
+        raise HTTPException(404, "Order not found.")
+    expected = hmac.new(
+        config.razorpay_key_secret.encode(),
+        f"{row[0]}|{body.razorpay_payment_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, body.razorpay_signature):
+        raise HTTPException(403, "Payment signature did not match.")
+    # Browser proof alone must never post a receipt.
+    return {"paid": row[1]}
 
 
 @router.post("/webhooks/razorpay")
@@ -116,20 +227,36 @@ async def webhook(request: Request, conn: DB):
         request.headers.get("x-razorpay-signature", ""),
     ):
         raise HTTPException(403, "Invalid signature.")
-    event = json.loads(raw)
-    if event.get("event") != "payment_link.paid":
-        return {"ignored": True}
-    link = event["payload"]["payment_link"]["entity"]
+    try:
+        event = json.loads(raw)
+        if event["event"] == "payment.captured":
+            payment = event["payload"]["payment"]["entity"]
+            gateway_id = payment.get("order_id")
+            if not gateway_id or not gateway_id.startswith("order_"):
+                return {"ignored": True}
+            valid = payment["status"] == "captured" and payment["captured"] is True
+            currency, amount = payment["currency"], payment["amount"]
+            reference = None
+        elif event["event"] == "payment_link.paid":
+            link = event["payload"]["payment_link"]["entity"]
+            gateway_id = link["id"]
+            reference = link["reference_id"]
+            valid = gateway_id.startswith("plink_") and link["status"] == "paid"
+            currency, amount = link["currency"], link["amount_paid"]
+        else:
+            return {"ignored": True}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise HTTPException(400, "Invalid webhook payload.") from None
     with conn.cursor(row_factory=dict_row) as cur:
         row = cur.execute(
-            "SELECT * FROM checkouts WHERE id=%s AND link=%s FOR UPDATE",
-            (link["reference_id"], link["id"]),
+            "SELECT * FROM checkouts WHERE link=%s FOR UPDATE", (gateway_id,)
         ).fetchone()
     if (
         not row
-        or link["status"] != "paid"
-        or link["currency"] != "INR"
-        or link["amount_paid"] != row["amount"] * 100
+        or not valid
+        or (reference is not None and row["id"] != reference)
+        or currency != "INR"
+        or amount != row["amount"] * 100
     ):
         raise HTTPException(409, "Unmatched checkout.")
     if row["paid"]:
@@ -146,6 +273,7 @@ async def webhook(request: Request, conn: DB):
             "INSERT INTO installments VALUES (%s,1,%s,%s)", (policy, day, row["amount"])
         )
     else:
+        conn.execute("SELECT id FROM policies WHERE id=%s FOR UPDATE", (policy,))
         summary = summaries_for(conn, row["customer_id"], policy)
         if (
             not summary

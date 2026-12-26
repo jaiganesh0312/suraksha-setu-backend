@@ -1,6 +1,8 @@
+from pathlib import Path
+
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.checkout import router as checkout_router
 from app.api.email_auth import router as email_router
@@ -14,6 +16,18 @@ app = FastAPI(
     description="Health Insurance AI Copilot",
     version="0.1.0",
 )
+
+
+@app.get("/assets/suraksha-setu.png", include_in_schema=False)
+def checkout_logo():
+    return FileResponse(
+        Path(__file__).with_name("assets") / "suraksha-setu.png",
+        media_type="image/png",
+        headers={
+            "Cache-Control": "public, max-age=3600",
+            "Access-Control-Allow-Origin": "*",
+        },
+    )
 
 
 @app.get("/health")

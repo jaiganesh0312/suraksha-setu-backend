@@ -27,6 +27,7 @@ def seed(conn):
                 amount integer NOT NULL, link text UNIQUE NOT NULL, url text NOT NULL,
                 paid boolean NOT NULL DEFAULT false
             );
+            ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS gateway_key_hash bytea;
             CREATE TABLE IF NOT EXISTS plans (
                 id text PRIMARY KEY, name text NOT NULL, si integer NOT NULL,
                 base integer NOT NULL, rules jsonb NOT NULL

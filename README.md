@@ -397,9 +397,9 @@ Run `env -u SURAKSHA_DATABASE_URL uv run python -m evals.agents` with local Post
 
 Run the customer seed again to create the checkout table. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. Use the local mock inbox described above for both registration and login. Demo accounts and test payments only.
 
-For hosted test checkout configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Subscribe to payment_link.paid at /webhooks/razorpay through an HTTPS endpoint exposing only that path. Keep the mock login server private. Never use real customer data or live keys.
+For Razorpay Standard Checkout in test mode configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Enable automatic payment capture and subscribe to payment.captured at /webhooks/razorpay through an HTTPS endpoint exposing only that path. Keep payment_link.paid enabled while legacy payment links remain outstanding. Keep the mock login server private. Never use real customer data or live keys.
 
-Purchases use an annual premium for one adult at the entered age. Existing installment checkout selects the oldest unpaid balance. Return to the dashboard and refresh after payment. A verified matching webhook records the payment. A pending link is reused on retry. Expired links, conflicting balances and refunds require manual reconciliation.
+Purchases use an annual premium for one adult at the entered age. Existing installment checkout selects the oldest unpaid balance. POST /me/checkout creates or reuses an order scoped to the account, amount, installment and test key. The portal opens checkout.js with the public key and order ID. POST /me/checkout/verify checks the signed checkout response and reports whether the webhook has arrived. Only a verified matching webhook records the payment and activates cover. If the portal shows a pending payment, check webhook delivery before retrying. Expired links, conflicting balances and refunds require manual reconciliation.
 
 ## Portal email verification
 
