@@ -2,7 +2,7 @@
 
 import hashlib
 import secrets
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
 import psycopg
@@ -11,7 +11,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from app.db.customers import claims_for, policies_for
+from app.db.customers import claims_for, open_ticket, policies_for
 from app.db.payments import history_for, summaries_for
 from app.db.policies import connect
 
@@ -211,3 +211,35 @@ def logout(
             (digest(credentials.credentials),),
         )
     return {"ok": True}
+
+
+class SupportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    topic: Literal["claim", "policy", "installment"]
+    reference: str = Field(default="", max_length=80)
+    description: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.post("/me/tickets")
+def submit_ticket(body: SupportRequest, conn: DB, customer: Owner):
+    labels = {
+        "claim": "Claim status",
+        "policy": "Policy wording",
+        "installment": "Premium payments",
+    }
+    queries = {
+        "claim": "SELECT 1 FROM claims c JOIN policies p ON p.id=c.policy_id WHERE p.customer_id=%s AND c.id=%s",
+        "policy": "SELECT 1 FROM policies WHERE customer_id=%s AND id=%s",
+        "installment": """SELECT 1 FROM (
+            SELECT p.customer_id,t.id FROM payments t JOIN policies p ON p.id=t.policy_id
+            UNION ALL SELECT customer_id,id FROM checkouts
+            UNION ALL SELECT customer_id,id FROM policies
+            ) records WHERE customer_id=%s AND id=%s""",
+    }
+    summary = labels[body.topic]
+    if body.reference:
+        if not conn.execute(queries[body.topic], (customer, body.reference)).fetchone():
+            raise HTTPException(404, "Select a record from your account.")
+        summary += " · " + body.reference
+    summary += " — " + " ".join(body.description.split())
+    return {"ticket": open_ticket(conn, customer, summary)}

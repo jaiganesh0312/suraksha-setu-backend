@@ -737,7 +737,10 @@ def test_recorded_claim_followups_use_only_verified_session(client, monkeypatch)
 
 
 def test_portal_checkout(client, monkeypatch):
-    import hmac, json, httpx
+    import hmac
+    import json
+
+    import httpx
 
     http, conn = client
     payload = challenge(client, "0009999876")
@@ -794,6 +797,20 @@ def test_portal_checkout(client, monkeypatch):
     )
 
     def paid_order(url, **kwargs):
+        if url.endswith("/payments"):
+            return httpx.Response(
+                200,
+                request=httpx.Request("GET", url),
+                json={
+                    "items": [
+                        {
+                            "order_id": "order_demo",
+                            "status": "captured",
+                            "created_at": 1700000000,
+                        }
+                    ]
+                },
+            )
         return httpx.Response(
             200,
             request=httpx.Request("GET", url),
@@ -809,10 +826,16 @@ def test_portal_checkout(client, monkeypatch):
 
     monkeypatch.setattr(httpx, "get", paid_order)
     assert http.get("/me/checkout/pending", headers=other).json() == {"pending": []}
-    assert (
-        http.get("/me/checkout/pending", headers=headers).json()["pending"][0]["amount"]
-        == 30800
-    )
+    (pending,) = http.get("/me/checkout/pending", headers=headers).json()["pending"]
+    assert pending["amount"] == 30800
+    assert pending["reference"] == ref and pending["paid_at"] == 1700000000
+    ticket = {
+        "topic": "installment",
+        "reference": ref,
+        "description": "Check this payment",
+    }
+    assert http.post("/me/tickets", headers=other, json=ticket).status_code == 404
+    assert http.post("/me/tickets", headers=headers, json=ticket).status_code == 200
     assert (
         http.post(
             "/me/checkout", headers=headers, json={"plan": "SENIOR", "age": 50}
@@ -853,7 +876,7 @@ def test_portal_checkout(client, monkeypatch):
 def test_email_access(client, monkeypatch):
     from app.api import email_auth
 
-    http, conn = client
+    http, _ = client
     sent = []
     monkeypatch.setattr(
         email_auth, "deliver", lambda email, code: sent.append((email, code))
@@ -894,6 +917,7 @@ def test_email_access(client, monkeypatch):
 
 def test_email_delivery(monkeypatch):
     from unittest.mock import patch
+
     from app.api.email_auth import deliver
 
     monkeypatch.setenv("EMAIL_USER", "sender@example.org")
@@ -962,9 +986,12 @@ def test_checkout_key_rotation(client, monkeypatch):
 def test_billing_choices(
     client, monkeypatch, plan, age, annual, frequency, count, rate
 ):
-    import httpx, hmac, json
+    import hmac
+    import json
 
-    http, conn = client
+    import httpx
+
+    http, _ = client
     headers = login(client, "0009999888")
     for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
         monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_fixture")
@@ -1030,13 +1057,44 @@ def test_billing_choices(
     )
     assert summary["outstanding"] == cost * (count - 1)
     if count > 1:
-        next_order = http.post(
-            "/me/checkout", headers=headers, json={"policy": summary["policy_id"]}
-        ).json()
+        intent = {
+            "policy": summary["policy_id"],
+            "installment": 2,
+            "balance": cost,
+            "advance": True,
+        }
+        for change in ({"advance": False}, {"balance": cost + 1}, {"installment": 3}):
+            assert (
+                http.post(
+                    "/me/checkout", headers=headers, json=intent | change
+                ).status_code
+                == 409
+            )
+        next_order = http.post("/me/checkout", headers=headers, json=intent).json()
         assert capture(next_order).status_code == 200
+        assert (
+            http.post("/me/checkout", headers=headers, json=intent).status_code == 409
+        )
         assert (
             http.get("/me/payments/summary", headers=headers).json()["summaries"][0][
                 "paid_installments"
             ]
             == 2
         )
+
+
+def test_support_record_access(client):
+    http, _ = client
+    headers = login(client, "0000000004")
+
+    def submit(ref):
+        return http.post(
+            "/me/tickets",
+            headers=headers,
+            json={"topic": "claim", "reference": ref, "description": "Check status"},
+        )
+
+    assert submit("CLM0002").status_code == 404
+    ticket = submit("CLM0001").json()["ticket"]
+    assert submit("CLM0001").json()["ticket"] == ticket
+    assert "CLM0001" in ticket["summary"]

@@ -3,13 +3,15 @@
 import hashlib
 import hmac
 import json
-from uuid import uuid4
 from typing import Literal
+from uuid import uuid4
+
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
-from app.api.auth import DB, Owner, AuthSettings, demo_only
+
+from app.api.auth import DB, AuthSettings, Owner, demo_only
 from app.db.payments import COUNTS, schedule, summaries_for, today
 
 router = APIRouter()
@@ -24,6 +26,9 @@ class Gateway(AuthSettings):
 class Order(BaseModel):
     model_config = ConfigDict(extra="forbid")
     policy: str = ""
+    installment: int | None = Field(default=None, ge=1)
+    balance: int | None = Field(default=None, ge=1)
+    advance: bool = False
     plan: str = ""
     frequency: Literal["annual", "half_yearly", "quarterly", "monthly"] = "annual"
     age: int = Field(default=0, ge=0, le=120)
@@ -55,7 +60,7 @@ def check_overlap(conn, customer, plan, day):
         )
 
 
-def gateway_paid(config, reference, order_id, amount):
+def gateway_paid(config, reference, order_id, amount, details=None):
     """Read-only status for the UI. Only the signed webhook can post a payment."""
     try:
         response = httpx.get(
@@ -73,6 +78,24 @@ def gateway_paid(config, reference, order_id, amount):
         ):
             raise ValueError()
         if order["status"] == "paid" and order["amount_paid"] == amount * 100:
+            if details is not None:
+                # A missing timestamp must never hide a confirmed gateway payment.
+                try:
+                    payments = httpx.get(
+                        f"https://api.razorpay.com/v1/orders/{order_id}/payments",
+                        auth=(config.razorpay_key_id, config.razorpay_key_secret),
+                        timeout=3,
+                    )
+                    payments.raise_for_status()
+                    for payment in payments.json()["items"]:
+                        if (
+                            payment["status"] == "captured"
+                            and payment["order_id"] == order_id
+                        ):
+                            details["paid_at"] = payment.get("created_at")
+                            break
+                except (httpx.HTTPError, ValueError, KeyError, TypeError):
+                    pass
             return True
         if order["status"] in ("created", "attempted") and order["amount_paid"] == 0:
             return False
@@ -100,8 +123,9 @@ def pending(conn: DB, customer: Owner):
     ).fetchall()
     result = []
     for ref, order_id, amount, name, policy in rows:
-        if gateway_paid(config, ref, order_id, amount):
-            result.append({"plan": name, "policy": policy, "amount": amount})
+        details = {"reference": ref}
+        if gateway_paid(config, ref, order_id, amount, details):
+            result.append({**details, "plan": name, "policy": policy, "amount": amount})
     return {"pending": result}
 
 
@@ -138,6 +162,12 @@ def checkout(body: Order, conn: DB, customer: Owner):
         if not item:
             raise HTTPException(409, "No open installment found.")
         number, amount = item["number"], item["balance"]
+        if (number, amount) != (body.installment, body.balance):
+            raise HTTPException(
+                409, "This schedule changed. Refresh and review the next installment."
+            )
+        if item["due_date"] > today() and not body.advance:
+            raise HTTPException(409, "Confirm the early payment before continuing.")
         description = f"{name[0]} · Installment {number}"
     else:
         plan = conn.execute(
@@ -172,7 +202,7 @@ def checkout(body: Order, conn: DB, customer: Owner):
         if gateway_paid(config, ref, order_id, cost):
             raise HTTPException(
                 409,
-                "Razorpay already received this payment. Awaiting the signed webhook. Do not pay again.",
+                "Razorpay already received this payment. We are updating your account. Do not pay again.",
             )
         if cost == amount and frequency == body.frequency:
             previous = options(ref, order_id)
