@@ -43,6 +43,32 @@ class Question(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
     ]
 
+    plan_context: Literal["Setu Basic", "Setu Family", "Setu Senior"] | None = None
+    benefit_context: (
+        Literal[
+            "maternity",
+            "room rent",
+            "ambulance",
+            "dental",
+            "pre-existing conditions",
+            "pre-existing diseases",
+            "co-payment",
+            "premium installment",
+            "premium installments",
+        ]
+        | None
+    ) = None
+
+    def routing_text(self):
+        text = public.normalize(self.message)
+        if not text:
+            return ""
+        if self.benefit_context:
+            text = f"{self.benefit_context} — {text}"
+        if self.plan_context:
+            text = f"{self.plan_context}: {text}"
+        return text
+
 
 class Citation(BaseModel):
     plan_id: str
@@ -174,7 +200,7 @@ def chat(
     backend: Annotated[ChatService, Depends(service)],
 ):
     response.headers["Cache-Control"] = "no-store"
-    text = public.normalize(body.message)
+    text = body.routing_text()
     if not text:
         raise HTTPException(422, "Enter a policy question.")
     if request.query_params:

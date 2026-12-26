@@ -378,3 +378,19 @@ def test_ticket_help_uses_grievance_wording(client, question, plans):
     assert all(c["section"] == "10" for c in data["citations"])
     assert "15 days" in data["answer"] and "No ticket was opened" in data["answer"]
     assert not backend.mock_calls
+
+
+def test_question_context_keeps_original_message(client):
+    question = chat.Question(
+        message="How long do I wait?",
+        plan_context="Setu Family",
+        benefit_context="maternity",
+    )
+    assert question.message == "How long do I wait?"
+    assert question.routing_text().startswith("Setu Family: maternity")
+    http, _ = client
+    for key in ("plan_context", "benefit_context"):
+        response = http.post(
+            "/chat", json={"message": "How long?", key: "arbitrary text"}
+        )
+        assert response.status_code == 422

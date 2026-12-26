@@ -1098,3 +1098,27 @@ def test_support_record_access(client):
     ticket = submit("CLM0001").json()["ticket"]
     assert submit("CLM0001").json()["ticket"] == ticket
     assert "CLM0001" in ticket["summary"]
+
+
+def test_public_catalog_uses_checkout_prices(client):
+    http, conn = client
+
+    def prices():
+        return {p["id"]: p["prices"] for p in http.get("/plans").json()["plans"]}
+
+    catalog = prices()
+    assert catalog["FAMILY"]["30"] == {
+        "annual": 11000,
+        "half_yearly": 5750,
+        "quarterly": 2900,
+        "monthly": 1000,
+    }
+    senior = catalog["SENIOR"]
+    assert "49" not in senior and "81" not in senior
+    assert [senior[age]["annual"] for age in ("50", "51", "80")] == [
+        30800,
+        41800,
+        55000,
+    ]
+    conn.execute("UPDATE plans SET base=12000 WHERE id='FAMILY'")
+    assert prices()["FAMILY"]["30"]["annual"] == 12000

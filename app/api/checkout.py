@@ -47,6 +47,43 @@ def installment_price(annual, frequency):
     return (annual * rate + 5500) // 11000
 
 
+@router.get("/plans")
+def catalog(conn: DB):
+    """Public per-payment prices, calculated by the same functions as checkout."""
+    plans = []
+    for plan_id, name, si, base, rules in conn.execute(
+        "SELECT id,name,si,base,rules FROM plans ORDER BY base,id"
+    ).fetchall():
+        prices = {
+            age: {
+                frequency: installment_price(quote(base, age), frequency)
+                for frequency in COUNTS
+            }
+            for age in range(rules["min_age"], rules["max_age"] + 1)
+        }
+        plans.append(
+            {
+                "id": plan_id,
+                "name": name,
+                "si": si,
+                **{
+                    key: rules[key]
+                    for key in (
+                        "min_age",
+                        "max_age",
+                        "copay",
+                        "room",
+                        "ped",
+                        "ambulance",
+                        "maternity",
+                    )
+                },
+                "prices": prices,
+            }
+        )
+    return {"plans": plans}
+
+
 def check_overlap(conn, customer, plan, day):
     # Serialize checkouts and webhook activations across distinct orders.
     conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
