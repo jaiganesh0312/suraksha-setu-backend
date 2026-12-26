@@ -296,6 +296,33 @@ def test_foreign_treatment_rule_requires_evidence():
     assert result.rule == "inconsistent_abstention"
 
 
+@pytest.mark.parametrize(
+    ("question", "order", "ids"),
+    [
+        ("What are preexisitng conditions of my plan?", ("1", "2", "5"), [1, 3]),
+        (
+            "What are pre exisitng conditions of policy my plan?",
+            ("2", "1", "5"),
+            [2, 3],
+        ),
+    ],
+)
+def test_fenced_definition_and_wait_quotes(question, order, ids):
+    family = {c.section: c for c in load_chunks() if c.plan_id == "FAMILY"}
+    groups = {("FAMILY", "1.0"): Evidence(tuple(family[s] for s in order), ())}
+    definition = family["1"].text.splitlines()[1]
+    wait = family["5"].text.splitlines()[1]
+    raw = structured(ids, [definition, wait])
+    router, provider = setup_router(f"```json\n{raw}\n```")
+    result = answer_from_evidence(router, question, groups)
+    provider.generate.assert_called_once()
+    assert result.outcome == "answered"
+    assert result.evidence == (family["1"], family["5"])
+    assert result.citations == ("Setu Family v1.0 §1", "Setu Family v1.0 §5")
+    assert definition in result.text and wait in result.text
+    assert "Hospitalisation means" not in result.text
+
+
 def test_multiline_clause_must_match_every_line_in_citation_order():
     clauses = tuple(
         c for c in load_chunks() if c.plan_id == "FAMILY" and c.section in {"4.5", "5"}

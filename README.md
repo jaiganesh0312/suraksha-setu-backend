@@ -353,7 +353,9 @@ Generation is off by default. Copy individual settings from .env.example to your
 
 LLM_ROUTES can map intent, policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
 
-The model returns status, ordered verbatim excerpts and citation IDs. The backend renders exact excerpts with plan, version, section and heading. Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. This validates source identity, not semantic completeness. Provider errors raise ModelError. No ticket is created automatically.
+The model returns status, ordered verbatim excerpts and citation IDs. The backend renders trusted wording with plan, version, section and heading. For sections 1, 2, 5, 8 and 11, it also accepts an exact standalone sentence when the complete source matches a reviewed template in `app/llm/facts.py`. For example, the pre-existing disease wait can stand alone, while the initial illness wait must stay with its accident exception. The full cited source remains available as evidence.
+
+Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. These checks verify source identity. They do not guarantee that the answer addresses every part of the question. Provider errors raise ModelError. No ticket is created automatically.
 
 For controlled comparisons, evals.generation.compare_models takes reviewed cached rows, named routers without fallback and an explicit max_calls budget (default zero). It retrieves once per question and yields answers with usage for review. Live calls can incur charges.
 

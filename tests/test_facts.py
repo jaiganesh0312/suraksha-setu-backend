@@ -93,6 +93,45 @@ def test_exception_and_wait_are_mandatory():
     assert verified_text("Co-pay?", changed, "10%") is None
 
 
+@pytest.mark.parametrize("plan", ["BASIC", "FAMILY", "SENIOR"])
+def test_standalone_quotes_use_only_the_cited_wording(plan):
+    for section in ("1", "2", "5", "8", "11"):
+        chunk = CHUNKS[plan, section]
+        lines = chunk.text.splitlines()
+        if section == "2":
+            lines = [s + "." for s in chunk.text.rstrip(".").split(". ")]
+        elif section in {"5", "11"}:
+            lines = lines[1:]
+        for sentence in lines:
+            assert (
+                verified_text("Explain", chunk, sentence.replace(" ", "\n")) == sentence
+            )
+            assert verified_text("Explain", chunk, sentence[:-1]) is None
+            assert verified_text("Explain", chunk, sentence + " Approved.") is None
+
+
+def test_sentence_cannot_omit_conditions_or_cross_citations():
+    wait = CHUNKS["FAMILY", "5"]
+    definition = CHUNKS["FAMILY", "1"]
+    initial, existing = wait.text.splitlines()
+    q = "What is the waiting period for pre-existing conditions?"
+    for invalid in (
+        initial.split(". ")[0] + ".",
+        initial.split(". ")[1],
+        existing.replace("36", "12"),
+        existing.replace(" of continuous cover", ""),
+        CHUNKS["SENIOR", "5"].text.splitlines()[1],
+        definition.text.splitlines()[1],
+    ):
+        assert check(q, [wait], [invalid]).rule == "quote_mismatch"
+    changed = replace(wait, text=wait.text + "\nThis excludes emergencies.")
+    assert verified_text(q, changed, existing) is None
+    terms = CHUNKS["FAMILY", "11"]
+    assert (
+        verified_text("Installments?", terms, terms.text.split(". ")[2] + ".") is None
+    )
+
+
 def test_relevant_section_required_for_each_plan():
     family = CHUNKS["FAMILY", "3"]
     senior = CHUNKS["SENIOR", "4.3"]

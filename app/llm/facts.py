@@ -1,4 +1,4 @@
-"""Conservative numeric facts for the current fictional policy wording.
+"""Conservative quote and numeric checks for the current fictional policy wording.
 
 Parse whole statements, never isolated numbers embedded in arbitrary prose.
 Unknown source templates require an exact quote.
@@ -28,6 +28,28 @@ LIMITS = {
     "4.3": (
         rf"road ambulance is covered up to {MONEY} per hospitalisation",
         rf"(?:road ambulance(?: limit)?(?: is|:)? )?(?:up to )?{MONEY} per hospitali[sz]ation",
+    ),
+}
+
+# Match the entire source before allowing any capture to stand alone. An added
+# sentence (e.g. a new exception) requires review before we can shorten it.
+STANDALONE = {
+    "1": (
+        r"(Hospitalisation means [^.]+\.) "
+        r"(Pre-existing disease means [^.]+\.) "
+        r"(Co-payment means [^.]+\.)"
+    ),
+    "2": r"(Entry age is [^.]+\.) (The policy term is [^.]+\.)",
+    "5": (
+        r"No illness is covered in the first \d+ days\. This does not apply to accidents\. "
+        r"(Pre-existing diseases are covered after \d+ months of continuous cover\.)"
+    ),
+    "8": r"(Cashless: [^.]+\.) (Reimbursement: [^.]+\.)",
+    "11": (
+        r"You can pay [^.]+\. For new purchases, [^.]+\. For each [^.]+\. "
+        r"Scale each payment [^.]+\. Existing schedules stay unchanged\. "
+        r"(If you miss a premium payment, [^.]+\.) "
+        r"(You can change the payment frequency [^.]+\.)"
     ),
 }
 
@@ -88,7 +110,9 @@ class Copay:
 
 def verified_text(question: str, chunk: PolicyChunk, candidate: str) -> str | None:
     """Return trusted wording and any computed share, never model-generated prose."""
-    exact = " ".join(candidate.split()) == " ".join(chunk.text.split())
+    quote = " ".join(candidate.split())
+    wording = " ".join(chunk.text.split())
+    exact = quote == wording
     source = normalize(chunk.text)
     text = normalize(candidate).removeprefix(chunk.plan_name.casefold() + ": ")
     if chunk.section == "6":
@@ -104,6 +128,10 @@ def verified_text(question: str, chunk: PolicyChunk, candidate: str) -> str | No
             return chunk.text
     if exact:
         return chunk.text
+    if chunk.section in STANDALONE:
+        match = re.fullmatch(STANDALONE[chunk.section], wording)
+        if match:
+            return next((s for s in match.groups() if s == quote), None)
     if chunk.section in LIMITS:
         original, paraphrase = LIMITS[chunk.section]
         actual = re.fullmatch(original, source)
