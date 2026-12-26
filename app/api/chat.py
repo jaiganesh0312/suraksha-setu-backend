@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.agents import escalation, execution, routing
-from app.api import auth, chat_runtime, payment_chat
+from app.api import auth, chat_runtime, payment_chat, plan_advice
 from app.db import chat as history
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
@@ -72,6 +72,7 @@ class Question(BaseModel):
             "co-payment",
             "premium installment",
             "premium installments",
+            "lowest premium",
         ]
         | None
     ) = None
@@ -80,6 +81,11 @@ class Question(BaseModel):
         text = public.normalize(self.message)
         if not text:
             return ""
+        if self.benefit_context == "lowest premium":
+            age = routing.AGE_REPLY.fullmatch(text.replace("’", "'"))
+            if age:
+                return f"Which plan has the lowest premium at age {age[1]}?"
+            return text
         # An explicit account question supersedes any public plan or follow-up hint.
         if (
             routing.account_read(text)
@@ -318,7 +324,7 @@ def chat(
     trace.path = result.path
     if body.save_history:
         # History never stores account snapshots, rejected input or ticket actions.
-        if plan.login or result.status == "refused":
+        if plan.login or "lowest_premium" in plan.ready or result.status == "refused":
             turn = {"message": "Account or restricted request", "private": True}
         else:
             turn = {
@@ -345,7 +351,13 @@ def dispatch_question(plan, text, credentials, backend, owner):
         )
     if "my old policy" in text.casefold() and not plan.ready:
         return guard(text)
-    if plan.login and credentials and auth.AuthSettings().demo_enabled:
+    # Guests can compare prices. A supplied session must be verified before
+    # checking the member's entry age or existing cover.
+    if (
+        (plan.login or "lowest_premium" in plan.ready)
+        and credentials
+        and auth.AuthSettings().demo_enabled
+    ):
         try:
             if owner is None:
                 with auth.connect() as conn:
@@ -420,6 +432,19 @@ def branch(intent, text, owner, backend):
             path="ticket",
             ticket=ticket,
             answer=f"Your support ticket {ticket.id} is open ({ticket.summary}).",
+        )
+    if intent == "lowest_premium":
+        with auth.connect() as conn:
+            price = plan_advice.cheapest(conn, owner, text)
+        return ChatResponse(
+            status="clarification" if price.ask_age else "answered",
+            path="quote_age" if price.ask_age else "quote",
+            answer=price.text,
+            citations=[
+                citation(c)
+                for c in load_chunks()
+                if c.plan_id in price.plans and c.section == "2"
+            ],
         )
     if intent == "advisor":
         return ChatResponse(

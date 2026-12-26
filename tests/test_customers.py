@@ -564,6 +564,118 @@ def test_hosted_coverage_resolves_implicit_plan_and_generates(
     assert retrieve.call_count == 1
 
 
+def test_lowest_premium_guest_and_age_followup(client):
+    http, conn = client
+    prompt = http.post(
+        "/chat",
+        json={
+            "message": "Which is the cheapest policy plan that i can get?",
+            "plan_context": "Setu Senior",
+        },
+    ).json()
+    assert prompt["path"] == "quote_age"
+    assert "Setu Basic" in prompt["answer"] and "₹6,000" in prompt["answer"]
+    assert "18–35" in prompt["answer"] and "age in years" in prompt["answer"]
+    prices = http.get("/plans").json()["plans"]
+    for age, plan in (
+        (17, None),
+        (18, "BASIC"),
+        (35, "BASIC"),
+        (36, "BASIC"),
+        (49, "BASIC"),
+        (50, "BASIC"),
+        (51, "BASIC"),
+        (60, "BASIC"),
+        (61, "FAMILY"),
+        (65, "FAMILY"),
+        (66, "SENIOR"),
+        (80, "SENIOR"),
+        (81, None),
+    ):
+        reply = http.post(
+            "/chat", json={"message": str(age), "benefit_context": "lowest premium"}
+        ).json()
+        assert reply["path"] == "quote" and reply["status"] == "answered"
+        if plan is None:
+            assert "None of the plans" in reply["answer"] and "₹" not in reply["answer"]
+        else:
+            assert [(c["plan_id"], c["section"]) for c in reply["citations"]] == [
+                (plan, "2")
+            ]
+            premium = min(
+                p["prices"][str(age)]["annual"]
+                for p in prices
+                if str(age) in p["prices"]
+            )
+            assert f"₹{premium:,}" in reply["answer"]
+    conn.execute("UPDATE plans SET base=15000 WHERE id='BASIC'")
+    reply = http.post(
+        "/chat", json={"message": "I'm 35, what is the cheapest plan?"}
+    ).json()
+    assert "Setu Family" in reply["answer"] and "₹11,000" in reply["answer"]
+
+
+def test_lowest_premium_uses_verified_member_only(client, monkeypatch):
+    from datetime import date
+    from unittest.mock import Mock
+
+    from app.api import chat, checkout
+    from app.llm.router import Completion
+
+    http, conn = client
+    monkeypatch.setattr(checkout, "today", lambda: date(2026, 12, 25))
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ALL_REQUESTS", "true")
+    monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: True)
+    monkeypatch.setattr(chat.public, "redact", lambda text: text)
+    model = Mock(return_value=Completion('{"intent":"lowest_premium"}', 40, 8))
+    monkeypatch.setattr("app.llm.bedrock.Bedrock.generate", model)
+    cache = chat.chat_runtime.PublicCache()
+    monkeypatch.setattr(chat.chat_runtime, "cache", cache)
+    conn.execute(
+        "UPDATE customers SET dob='1990-12-26' WHERE id IN ('CUST0081','CUST0083')"
+    )
+    basic = login(client, "0000000081")
+    family = login(client, "0000000083")
+    message = "Which is the cheapest policy plan that i can buy?"
+    for headers, expected, amount in [
+        (basic, "Setu Family", "₹11,000"),
+        (family, "Setu Basic", "₹6,000"),
+    ]:
+        res = http.post(
+            "/chat", headers=headers, json={"message": message, "save_history": True}
+        )
+        assert res.headers["x-chat-intent-source"] == "model"
+        body = res.json()
+        assert expected in body["answer"] and amount in body["answer"]
+        assert "age 35" in body["answer"] and "excluded" in body["answer"]
+        saved = http.get("/me/chats/" + body["conversation_id"], headers=headers).json()
+        assert saved["turns"][0]["private"] and amount not in str(saved)
+    assert not cache.entries
+    assert model.call_count == 2
+    assert all(
+        value not in str(model.call_args_list)
+        for value in ("1990-12-26", "CUST0081", "POL0083", "₹6,000")
+    )
+    assert (
+        http.post(
+            "/chat",
+            json={"message": message},
+            headers={"Authorization": "Bearer invalid"},
+        ).status_code
+        == 401
+    )
+    conn.execute("UPDATE customers SET dob=NULL WHERE id='CUST0081'")
+    missing = http.post("/chat", headers=basic, json={"message": message}).json()
+    assert missing["path"] == "quote_age" and "Setu Family" in missing["answer"]
+    senior = login(client, "0000000082")
+    result = http.post(
+        "/chat", headers=senior, json={"message": "Cheapest plan at age 75?"}
+    ).json()
+    assert "overlapping cover" in result["answer"] and "₹" not in result["answer"]
+
+
 def test_next_installment_after_coverage_question(client, snapshot, monkeypatch):
     from unittest.mock import Mock
 

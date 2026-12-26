@@ -88,14 +88,21 @@ def catalog(conn: DB):
     return {"plans": plans}
 
 
+def overlapping_plans(conn, customer, day):
+    return {
+        row[0]
+        for row in conn.execute(
+            """SELECT plan_id FROM policies WHERE customer_id=%s
+            AND status='active' AND start_date<=%s::date+364 AND end_date>=%s""",
+            (customer, day, day),
+        ).fetchall()
+    }
+
+
 def check_overlap(conn, customer, plan, day):
     # Serialize checkouts and webhook activations across distinct orders.
     conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
-    if conn.execute(
-        """SELECT 1 FROM policies WHERE customer_id=%s AND plan_id=%s
-        AND status='active' AND start_date<=%s::date+364 AND end_date>=%s LIMIT 1""",
-        (customer, plan, day, day),
-    ).fetchone():
+    if plan in overlapping_plans(conn, customer, day):
         raise HTTPException(
             409, "You already have this plan for the selected period. View My policies."
         )

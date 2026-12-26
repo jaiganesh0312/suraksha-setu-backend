@@ -25,6 +25,7 @@ LABELS = {
     "ticket_status": "Support tickets",
     "policy": "Policy wording",
     "compare_plans": "Plan comparison",
+    "lowest_premium": "Lowest premium",
     "owned_coverage": "My coverage",
     "unsupported": "Coverage",
     "ticket": "Support",
