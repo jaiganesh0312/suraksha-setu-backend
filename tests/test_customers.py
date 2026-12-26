@@ -554,7 +554,7 @@ def test_hosted_coverage_resolves_implicit_plan_and_generates(
     assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
         ("FAMILY", "4.3")
     ]
-    retrieve.assert_called_once_with(f"Setu Family: {question}")
+    retrieve.assert_called_once_with(f"Setu Family: {question}", (("FAMILY", "1.0"),))
     assert json.loads(model.call_args_list[1].args[-1]) == {"question": question}
     assert "POL0083" not in str(model.call_args_list)
     previous = http.post(
@@ -811,8 +811,12 @@ def test_three_agents_and_scoped_evidence(client, monkeypatch, snapshot):
     assert (
         "CLM0001" in result["answer"] and "Total outstanding INR 0" in result["answer"]
     )
-    for call in (backend.redact, backend.retrieve):
-        call.assert_called_once_with("Is cataract surgery covered under Setu Basic")
+    backend.redact.assert_called_once_with(
+        "Is cataract surgery covered under Setu Basic"
+    )
+    backend.retrieve.assert_called_once_with(
+        "Is cataract surgery covered under Setu Basic", (("BASIC", "1.0"),)
+    )
     prompt = json.loads(backend.router.generate.call_args.args[1])
     assert prompt["question"] == "Is cataract surgery covered under Setu Basic"
     assert all(

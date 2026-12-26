@@ -132,6 +132,21 @@ def test_sentence_cannot_omit_conditions_or_cross_citations():
     )
 
 
+def test_rent_ranking_requires_correct_sections_and_comparable_values():
+    q = "Which policy plan has best rent coverage?"
+    basic = CHUNKS["BASIC", "4.1"]
+    senior = CHUNKS["SENIOR", "4.1"]
+    wrong = CHUNKS["FAMILY", "3"]
+    assert (
+        check(q, [basic, wrong], [basic.text, wrong.text]).rule == "wrong_room_clause"
+    )
+    assert check(q, [basic, senior], [senior.text, basic.text]).abstained
+    for other in (replace(senior, text=basic.text), CHUNKS["FAMILY", "4.1"]):
+        result = check(q, [basic, other], [basic.text, other.text])
+        assert not result.abstained and "highest" not in result.text
+        assert basic.text in result.text and other.text in result.text
+
+
 def test_relevant_section_required_for_each_plan():
     family = CHUNKS["FAMILY", "3"]
     senior = CHUNKS["SENIOR", "4.3"]

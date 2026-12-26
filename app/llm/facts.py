@@ -62,6 +62,39 @@ def amount(number):
     return Decimal(number.replace(",", ""))
 
 
+def room_rent_comparison(clauses: list[PolicyChunk]) -> str | None:
+    """Rank only comparable daily caps selected and verified for this question."""
+    daily = []
+    rooms = []
+    for clause in clauses:
+        if clause.section != "4.1":
+            return None
+        text = normalize(clause.text)
+        match = re.fullmatch(LIMITS["4.1"][0], text)
+        if match:
+            daily.append((amount(match[1]), clause))
+        elif text == "room rent is covered up to: single private room":
+            rooms.append(clause)
+        else:
+            return None
+    daily.sort(key=lambda item: item[0], reverse=True)
+    if len(daily) < 2 or daily[0][0] == daily[1][0]:
+        return None
+    cap, top = daily[0]
+    summary = [
+        f"{top.citation} has the highest stated room rent limit at ₹{cap:,} per day."
+    ]
+    summary.extend(
+        f"{c.citation} covers up to ₹{value:,} per day." for value, c in daily[1:]
+    )
+    summary.extend(
+        f"{c.citation} covers a single private room. Its benefit depends on the room type, "
+        "so it can’t be ranked directly against the daily limits."
+        for c in rooms
+    )
+    return " ".join(summary)
+
+
 def admissible_base(question):
     """One unambiguous INR amount explicitly identified as admissible."""
     q = normalize(question).rstrip("?")

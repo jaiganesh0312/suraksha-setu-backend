@@ -686,6 +686,63 @@ def test_shortcuts_bypass_paid_classification(monkeypatch):
             assert len(r.headers["x-request-id"]) == 32
 
 
+@pytest.mark.parametrize(
+    ("question", "plan_context"),
+    [
+        ("Which policy plan has best rent coverage?", None),
+        ("Which policy plan has best rent coverage?", "Setu Basic"),
+        ("Where would I get the highest room rent limit?", None),
+    ],
+)
+def test_hosted_room_ranking_uses_verified_catalog(client, question, plan_context):
+    from app.llm.router import Completion, Router, Settings
+
+    http, backend = client
+    rooms = [c for c in load_chunks() if c.section == "4.1"]
+    groups = {(c.plan_id, c.version): Evidence((c,), ()) for c in rooms}
+    backend.retrieve.return_value = groups
+    provider = Mock()
+    provider.generate.side_effect = [
+        Completion('{"intent":"compare_plans"}', 40, 8),
+        Completion(
+            json.dumps(
+                {
+                    "status": "answered",
+                    "answer": [c.text for c in rooms],
+                    "citation_ids": [1, 2, 3],
+                }
+            ),
+            100,
+            55,
+        ),
+    ]
+    backend.intent_model = backend.router = Router(
+        Settings(_env_file=None, enabled=True, provider="test", model_id="test"),
+        {"test": provider},
+    )
+    backend.classify_all = True
+    response = http.post(
+        "/chat", json={"message": question, "plan_context": plan_context}
+    )
+    assert response.headers["x-chat-intent-source"] == "model"
+    backend.retrieve.assert_called_once_with(question, tuple(groups))
+    assert provider.generate.call_count == 2
+    result = response.json()
+    assert result["path"] == "generation"
+    assert result["answer"].startswith("Setu Senior v1.0 §4.1")
+    assert "₹5,000 per day" in result["answer"] and "₹3,000 per day" in result["answer"]
+    assert (
+        "single private room" in result["answer"]
+        and "can’t be ranked" in result["answer"]
+    )
+    assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+        ("BASIC", "4.1"),
+        ("FAMILY", "4.1"),
+        ("SENIOR", "4.1"),
+    ]
+    assert len(result["rows"]) == 3
+
+
 def test_classify_every_shortcut_before_answering(monkeypatch):
     from app.llm.router import Completion
 

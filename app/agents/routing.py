@@ -20,6 +20,7 @@ from app.safety import public
 
 Intent = Literal[
     "policy",
+    "compare_plans",
     "my_policy",
     "owned_coverage",
     "claims",
@@ -81,6 +82,7 @@ class Classification(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intent: Literal[
         "policy",
+        "compare_plans",
         "owned_coverage",
         "my_policy",
         "claims",
@@ -97,19 +99,23 @@ Return exactly one JSON object {"intent":"LABEL"} with no other keys or prose.
 Read the whole message. Infer meaning despite spelling mistakes and informal grammar.
 Background followed by a related question is one request.
 For questions about benefits and limits, decide whose insurance in this order:
-1. An explicit product (Setu Basic, Setu Family or Setu Senior) or a comparison
+1. An explicit product (Setu Basic, Setu Family or Setu Senior) or a comparison of named products
 means policy, even with "I", "me", "my" or "how much can I get back".
 2. Without a product name, a reference to the customer's own insurance means
 owned_coverage, even if the plan reference is misspelled or indirect.
-3. A general question with no reference to their insurance means policy.
+3. A request to compare a benefit across the catalog, including which plan
+offers the best or highest limit, means compare_plans.
+4. A general question with no reference to their insurance means policy.
 Examples:
 "How much room rent is in my plann?" -> owned_coverage
 "What does the insurance I have pay for transport?" -> owned_coverage
 "How much room rent does Setu Family cover?" -> policy
+"Which policy provides the largest ambulance allowance?" -> compare_plans
 "Can I get reimbursed for surgery on Setu Senior?" -> policy
 "When did my plan start?" -> my_policy
 Choose the most specific label for what the customer wants to read:
-advisor = choosing a new plan or requesting a price, quote, or cost to join, including for a named plan or age. A named plan alone does not make a quote a policy question.
+compare_plans = compare published terms across all products, including rankings by a specific benefit.
+advisor = personalized recommendations, choosing a plan to buy, or requesting a price, quote, or cost to join, including for a named plan or age.
 claims = progress, decision, settlement or reimbursement of an existing claim, including delayed money for past medical care.
 summary = balance, upcoming premium, amounts due, counts of paid or remaining installments.
 history = list of previous premium transactions or receipts.

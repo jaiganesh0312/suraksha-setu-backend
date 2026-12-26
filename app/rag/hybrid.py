@@ -84,9 +84,14 @@ def support(question, primary, candidates):
 
 def hybrid_search(conn, question, vector, catalog, *, owned=None, limit=3):
     """Return independent evidence groups. Supply owned only from verified policy data."""
+    scopes = resolve_plans(question, catalog, owned=owned)
+    return search_scopes(conn, question, vector, scopes, limit=limit)
+
+
+def search_scopes(conn, question, vector, scopes, *, limit=3):
+    """Search only the plan versions resolved and checked by the caller."""
     if not 1 <= limit <= 100:
         raise ValueError("Invalid result limit")
-    scopes = resolve_plans(question, catalog, owned=owned)
     dense = retrieve(conn, vector, scopes, limit=100)
     query = question + " treatment outside India" if overseas(question) else question
     groups = {}

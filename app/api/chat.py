@@ -23,9 +23,9 @@ from app.llm.router import ModelError, Router
 from app.rag import embed
 from app.rag.chunk import load_chunks
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
-from app.rag.hybrid import hybrid_search
+from app.rag.hybrid import search_scopes
 from app.rag.local import local_answer, preexisting_question
-from app.rag.resolver import ClarificationRequired, resolve_plans
+from app.rag.resolver import CATALOG_QUESTION, ClarificationRequired, resolve_plans
 from app.safety import public
 
 router = APIRouter()
@@ -109,7 +109,7 @@ class Question(BaseModel):
                 name = re.search(r"basic|family|senior", text, re.IGNORECASE)[0].title()
                 return f"Can I pay for Setu {name} in installments?"
             text = f"{self.benefit_context} — {text}"
-        if self.plan_context:
+        if self.plan_context and not CATALOG_QUESTION.search(text):
             text = f"{self.plan_context}: {text}"
         return text
 
@@ -196,13 +196,13 @@ class ChatService:
     def embed_query(self, text):
         return embed.invoke(text)
 
-    def retrieve(self, text):
+    def retrieve(self, text, scopes):
         with self.trace.stage("embedding"):
             result = self.embed_query(text)
         embed.validate(result)
         with self.trace.stage("retrieval"), connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
-            return hybrid_search(conn, text, result["embedding"], catalog())
+            return search_scopes(conn, text, result["embedding"], scopes)
 
 
 def unavailable():
@@ -441,9 +441,9 @@ def branch(intent, text, owner, backend):
             status="abstained",
             answer="I couldn’t verify that from the health plans. To request support, send “Raise a ticket”.",
         )
-    if intent != "policy":
+    if intent not in {"policy", "compare_plans"}:
         return ChatResponse(status="refused", answer="I can’t handle that request.")
-    return policy_answer(text, backend)
+    return policy_answer(text, backend, compare_all=intent == "compare_plans")
 
 
 def combine(plan, results):
@@ -700,7 +700,7 @@ def location_claim_answer(question, scopes):
     )
 
 
-def policy_answer(text, backend, *, expected=None):
+def policy_answer(text, backend, *, expected=None, compare_all=False):
     if decision := guard(text):
         return decision
     try:
@@ -719,7 +719,7 @@ def policy_answer(text, backend, *, expected=None):
         ):
             scopes = tuple(plans.values())
         else:
-            scopes = resolve_plans(masked, plans)
+            scopes = resolve_plans(masked, plans, compare_all=compare_all)
         if expected and scopes != (expected,):
             raise ClarificationRequired("Unverified plan")
         if scenario == "filing":
@@ -782,9 +782,9 @@ def policy_answer(text, backend, *, expected=None):
                 question = backend.redact(masked)
                 if decision := guard(question):
                     return decision
-                if resolve_plans(question, catalog()) != scopes:
+                if resolve_plans(question, plans, compare_all=compare_all) != scopes:
                     raise ClarificationRequired("Plan changed during masking")
-                groups = backend.retrieve(question)
+                groups = backend.retrieve(question, scopes)
                 # Refuse stale, partial or out-of-scope vector snapshots. Only
                 # the current public files can supply evidence to generation.
                 if set(groups) != set(scopes) or any(

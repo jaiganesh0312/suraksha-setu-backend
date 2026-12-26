@@ -27,6 +27,28 @@ def test_only_numbered_cases():
     assert all(q["section"] not in ("security", "none") for q in questions)
 
 
+def test_catalog_comparison_respects_named_and_private_scope():
+    catalog = {
+        f"Setu {name}": (name.upper(), "1.0") for name in ("Basic", "Family", "Senior")
+    }
+    assert resolve_plans("Which policy plan has best rent coverage?", catalog) == tuple(
+        catalog.values()
+    )
+    assert resolve_plans(
+        "Rank the ambulance allowances", catalog, compare_all=True
+    ) == tuple(catalog.values())
+    assert resolve_plans(
+        "Which plan covers more, Basic or Senior?", catalog, compare_all=True
+    ) == (("BASIC", "1.0"), ("SENIOR", "1.0"))
+    for question in (
+        "Compare my policy with Senior",
+        "What about mine?",
+        "Compare Setu Basic with the other one",
+    ):
+        with pytest.raises(ValueError):
+            resolve_plans(question, catalog, compare_all=True)
+
+
 def test_scope_and_comparison(monkeypatch):
     catalog = {"Setu Senior": ("SENIOR", "1.0"), "Setu Family": ("FAMILY", "1.0")}
     owned = ("FAMILY", "0.9")

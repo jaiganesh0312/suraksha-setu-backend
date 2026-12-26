@@ -4,12 +4,17 @@ import re
 
 from app.db.policies import search
 
+CATALOG_QUESTION = re.compile(
+    r"\b(?:which (?:health )?(?:insurance )?(?:policy plans?|polic(?:y|ies)|plans?)|all (?:three )?plans)\b",
+    re.IGNORECASE,
+)
+
 
 class ClarificationRequired(ValueError):
     pass
 
 
-def resolve_plans(question, catalog, *, owned=None):
+def resolve_plans(question, catalog, *, owned=None, compare_all=False):
     """Return (plan ID, wording version) pairs. Catalog maps full names to pairs."""
     q = question.casefold()
     comparison = bool(
@@ -36,11 +41,18 @@ def resolve_plans(question, catalog, *, owned=None):
             names.append(scope)
     if comparison and len(names) == 1 and not re.search(r"\b(my|mine)\b", q):
         raise ClarificationRequired("Specify the other plan")
-    if re.search(r"\b(which plans?|all plans|all three plans)\b", q):
-        return tuple(dict.fromkeys(catalog.values()))
     personal = re.search(
         r"\bmy (?:old |previous |expired |current )?(?:policy|plan|coverage)\b", q
     )
+    # A hosted comparison intent can request the public catalog, never choose
+    # a plan ID or override a named subset or an unresolved personal policy.
+    if (
+        (compare_all or CATALOG_QUESTION.search(q))
+        and not names
+        and not personal
+        and not re.search(r"\bmine\b", q)
+    ):
+        return tuple(dict.fromkeys(catalog.values()))
     if (
         (
             personal

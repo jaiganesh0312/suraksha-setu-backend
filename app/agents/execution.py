@@ -24,6 +24,7 @@ LABELS = {
     "history": "Payment history",
     "ticket_status": "Support tickets",
     "policy": "Policy wording",
+    "compare_plans": "Plan comparison",
     "owned_coverage": "My coverage",
     "unsupported": "Coverage",
     "ticket": "Support",

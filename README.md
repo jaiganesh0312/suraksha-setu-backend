@@ -63,6 +63,8 @@ Set `CHAT_INTENT_MODEL_ALL_REQUESTS=true` alongside those three flags to classif
 
 The backend returns `X-Chat-Intent-Source` on chat responses. `model` means the classifier chose the route. `model_guarded` means the classifier ran and the backend preserved a protected route. `fallback` means hosted classification was unavailable or its output failed validation. `rules` and `offline` mean local routing. The JSON `path` reports how the answer was produced separately.
 
+For questions asking which plan offers a particular benefit, Bedrock can select `compare_plans`. The backend resolves the published plan versions and checks the scope again after redaction. Explicit names limit the comparison to those products. A question like “Which policy plan has best rent coverage?” takes precedence over a previously selected plan filter. The generated comparison must cite each plan’s room rent clause. The backend ranks verified daily caps and explains room-type benefits separately.
+
 The classifier returns one validated label. It cannot supply tool arguments, choose a customer or create a ticket. A private label requires bearer verification before any lookup. The original plan is reused after authentication. Invalid output or provider failure produces clarification. The offline fallback recognizes first-person claim questions without a fixed sentence template.
 
 The offline regression set checks exact ordered intents on 48 examples with a simulated signed-in state. A second check uses the 26 retrieval questions in `eval_hard.json` to check public routing. Both sets informed tuning. These scores measure routing only. Tests also cover anonymous access, security prompts, concurrent invocations and simulated classifier failures.
