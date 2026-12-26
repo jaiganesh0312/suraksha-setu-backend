@@ -369,6 +369,33 @@ def test_payment_chat(client, snapshot, monkeypatch):
     assert not backend.mock_calls
 
 
+def test_early_payment_questions_follow_the_live_schedule(client, snapshot):
+    http, conn = client
+    member = login(client, "0000000083")
+    other = login(client, "0000000081")
+
+    def ask(message, headers=member):
+        response = http.post("/chat", json={"message": message}, headers=headers)
+        assert response.headers["cache-control"] == "no-store"
+        data = response.json()
+        assert data["path"] == "payment" and data["ticket"] is None
+        return data["answer"]
+
+    assert "Pay early" in ask("Can I pay my installment early?")
+    timing = ask("Should i pay my installment early?")
+    assert "optional" in timing and "₹7,700 is due on 01 Mar 2027" in timing
+    benefits = "Any benefits if i pay my installment early?"
+    answer = ask(benefits)
+    assert "avoid missing" in answer and "no early payment discount" in answer
+    overdue = ask(benefits, other)
+    assert "₹300" in overdue and "overdue" in overdue and "₹7,700" not in overdue
+    assert "optional" not in overdue
+    conn.execute(
+        "INSERT INTO payments VALUES ('PAY9107','POL0083',2,7700,'paid','2026-12-25')"
+    )
+    assert "nothing to pay early" in ask(benefits)
+
+
 def test_next_installment_after_coverage_question(client, snapshot, monkeypatch):
     from unittest.mock import Mock
 

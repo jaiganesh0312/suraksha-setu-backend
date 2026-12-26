@@ -41,9 +41,21 @@ NEXT_DUE = re.compile(
     rf"|when (?:do i|should i|must i) pay (?:next|my {_BILL})"
     rf"|(?:when is|{_WHAT}) {_NEXT} (?:date|due)"
 )
+_EARLY = (
+    r"(?:(?:(?:my|the) )?(?:next )?(?:premium )?(?:instalments?|premium) )?"
+    r"(?:early|in advance|ahead of schedule|before (?:my |the |its )?due date)"
+)
+_BENEFIT = r"(?:benefits?|advantages?|discounts?|savings?|rewards?)"
+EARLY_PAYMENT = re.compile(
+    rf"(?:(?:should|must|why should) i pay|do i (?:need|have) to pay|what happens if i pay) {_EARLY}"
+    rf"|(?:is it (?:better|worth it|beneficial|necessary|advisable) to pay|is it worth paying) {_EARLY}"
+    rf"|(?:(?:is there|are there|(?:do|will) i get|will i receive) )?(?:any |an? )?{_BENEFIT} if i pay {_EARLY}"
+    rf"|(?:(?:what are|what is|what's|are there|is there) )?(?:the |any |an? )?{_BENEFIT} (?:of|to|for|in) paying {_EARLY}"
+    rf"|(?:will|do) i (?:save money|pay less|benefit) if i pay {_EARLY}"
+)
 PAY_HELP = re.compile(
     rf"(?:how|where) (?:do|can|should) i pay (?:my (?:pending |overdue )?{_BILL}s?|{_NEXT})"
-    r"|(?:how )?can i pay (?:my |my next |the next )?instalments? (?:early|in advance)"
+    rf"|(?:can i|how can i|how do i|where can i) pay {_EARLY}"
 )
 SCHEDULE = re.compile(
     rf"(?:{_SHOW}|{_WHAT}|can i see) (?:all )?(?:my |the )?(?:(?:premium )?(?:payment|instalment) schedule|instalments|instalment (?:details|status|plan))"
@@ -171,14 +183,29 @@ def premium(summary):
     )
 
 
+def early_payment(summary):
+    if not summary["remaining_installments"]:
+        return "All installments are paid. There’s nothing to pay early."
+    if summary["due_now"]:
+        timing = f"{due_now(summary)} The earliest unpaid installment is already due."
+    else:
+        timing = f"Paying early is optional. {deadline(summary)}"
+    return (
+        f"{timing} Paying ahead can help you avoid missing a due date, "
+        "but there’s no early payment discount."
+    )
+
+
 def payment_help(summary):
     if not summary["remaining_installments"]:
         return "All installments are paid."
-    return (
-        f"{deadline(summary)} Open Installments in your account and select the payment button "
-        "for the earliest unpaid installment. You can confirm an early payment there. "
-        "If a payment is awaiting confirmation, don’t pay again."
-    )
+    if summary["due_now"]:
+        steps = "Open Installments to review what’s due."
+        if summary["next_due_date"]:
+            steps += " Once you’ve cleared that balance, you can confirm an early payment for the next scheduled installment."
+    else:
+        steps = "Open Installments, select “Pay early”, then “Confirm early payment”."
+    return f"{deadline(summary)} {steps} If a payment is awaiting confirmation, don’t pay again."
 
 
 def schedule(summary, *, paid=None):
@@ -211,6 +238,7 @@ def summary_renderer(q):
         (NEXT_DUE, deadline),
         (DUE_NOW, due_now),
         (PREMIUM, premium),
+        (EARLY_PAYMENT, early_payment),
         (PAY_HELP, payment_help),
         (SCHEDULE, schedule),
         (REMAINING, lambda s: schedule(s, paid=False)),
