@@ -24,7 +24,7 @@ from app.rag import embed
 from app.rag.chunk import load_chunks
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import hybrid_search
-from app.rag.local import local_answer
+from app.rag.local import local_answer, preexisting_question
 from app.rag.resolver import ClarificationRequired, resolve_plans
 from app.safety import public
 
@@ -80,7 +80,13 @@ class Question(BaseModel):
         if not text:
             return ""
         # An explicit account question supersedes any public plan or follow-up hint.
-        if routing.account_read(text) or escalation.instructions(text):
+        if (
+            routing.account_read(text)
+            or escalation.instructions(text)
+            or (
+                preexisting_question(text) and re.search(r"\bmy\b", text, re.IGNORECASE)
+            )
+        ):
             return text
         if self.benefit_context:
             if self.benefit_context in {
@@ -485,6 +491,8 @@ SUGGESTIONS = {
 
 def suggested_sections(text, plans):
     """Resolve a benefit and an optional second question about general waits."""
+    if preexisting_question(text):
+        return ("1", "5")
     question = text.casefold().replace("’", "'").rstrip("?.! ")
     waits = re.search(
         r"(?:[,?.] *| +)(?:and )?(?:what (?:are|is)|what's) (?:the )?"
@@ -556,6 +564,40 @@ def suggested_section(text, plans):
         if re.fullmatch(rf"compare {plan}(?:(?:, | and | vs ){plan})+ {topic}", q):
             return section
     return SUGGESTIONS.get(q + "?")
+
+
+def preexisting_answer(clauses):
+    # Both sections contain unrelated rules. Quote only the complete disease
+    # definition and the continuous-cover requirement from each selected plan.
+    prefixes = {
+        "1": "Pre-existing disease means ",
+        "5": "Pre-existing diseases are covered after ",
+    }
+    passages = {}
+    citations = []
+    for clause in clauses:
+        lines = [
+            line
+            for line in clause.text.splitlines()
+            if line.startswith(prefixes[clause.section])
+        ]
+        if len(lines) != 1:
+            return ChatResponse(
+                status="abstained",
+                answer="I couldn’t verify the definition and waiting period. Please contact support.",
+            )
+        excerpt = lines[0]
+        passages.setdefault((clause.section, excerpt), []).append(clause.plan_name)
+        citations.append(citation(clause).model_copy(update={"excerpt": excerpt}))
+    return ChatResponse(
+        status="answered",
+        path="rule",
+        answer="\n\n".join(
+            f"{', '.join(names)} (§{section})\n{excerpt}"
+            for (section, excerpt), names in passages.items()
+        ),
+        citations=citations,
+    )
 
 
 def filing_answer(scopes):
@@ -663,6 +705,8 @@ def policy_answer(text, backend, *, expected=None):
                 (*scope, section) for scope in scopes for section in sections
             }:
                 raise unavailable()
+            if sections == ("1", "5"):
+                return preexisting_answer(clauses)
             if len(sections) > 1:
                 return ChatResponse(
                     status="answered",

@@ -15,6 +15,7 @@ from app.agents import escalation
 from app.api import payment_chat
 from app.llm.router import ModelError, Router, Usage
 from app.rag.claim_questions import claim_scenario
+from app.rag.local import preexisting_question
 from app.safety import public
 
 Intent = Literal[
@@ -205,6 +206,7 @@ def classify_part(q: str) -> Intent | None:
         return "owned_coverage"
     if (
         POLICY.search(q)
+        or preexisting_question(q)
         or claim_scenario(q)
         or re.search(
             r"\b(?:policy wording|notify|admission|file a claim|reject a claim|admissible claim|buy setu)\b",
@@ -306,7 +308,12 @@ def needs_model(text: str) -> bool:
         or "ticket" in q
     ):
         return False
-    if payment_chat.public_terms(q) or account_read(q) or claim_scenario(q):
+    if (
+        payment_chat.public_terms(q)
+        or account_read(q)
+        or claim_scenario(q)
+        or preexisting_question(q)
+    ):
         return False
     if BOUNDARY.search(q):
         # Punctuation can separate background from its question. Preserve

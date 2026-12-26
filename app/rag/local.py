@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from difflib import SequenceMatcher
 from math import log
 
 from app.llm.facts import verified_text
@@ -33,6 +34,26 @@ hospital care every only applies treatment expenses surgery claim claims payment
 admissible much before after without with under from about tell explain include included
 includes details please would reimburse paid rules compare between these outside india""".split()  # noqa: SIM905
 )
+
+
+_PLAN = r"setu (?:basic|family|senior)"
+_PED = re.compile(
+    rf"(?:{_PLAN}: )?"
+    r"(?:(?:what (?:is|are|counts as|qualifies as)|what's|explain|define|tell me about) (?:the )?)?"
+    r"(?:ped|pre[- ‐‑]?([a-z]{7,9}) (?:medical )?(?:conditions?|diseases?|illness(?:es)?))"
+    rf"(?: (?:of|under|for|in|on) (?:the )?(?:policy )?(?:{_PLAN}(?: plan| policy)?|my (?:current )?(?:policy|plan|coverage)))?"
+)
+
+
+def preexisting_question(text):
+    """Allow minor spelling errors only in the policy term, never in an identity or plan."""
+    match = _PED.fullmatch(text.casefold().replace("’", "'").rstrip("?.! "))
+    return bool(
+        match
+        and (
+            not match[1] or SequenceMatcher(None, "existing", match[1]).ratio() >= 0.875
+        )
+    )
 
 
 def terms(text):

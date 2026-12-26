@@ -606,6 +606,31 @@ def test_offline_policy_questions_use_only_scoped_wording(monkeypatch):
             assert all(c["excerpt"] in data["answer"] for c in data["citations"])
 
 
+@pytest.mark.parametrize(
+    "topic",
+    [
+        "pre-existing conditions",
+        "preexisting diseases",
+        "pre existing illnesses",
+        "pre-exsiting conditions",
+        "preexsting conditions",
+        "PED",
+    ],
+)
+def test_preexisting_public_definition_and_wait(client, topic):
+    http, backend = client
+    result = http.post(
+        "/chat", json={"message": f"What are {topic}?", "plan_context": "Setu Senior"}
+    ).json()
+    assert result["path"] == "rule"
+    assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+        ("SENIOR", "1"),
+        ("SENIOR", "5"),
+    ]
+    assert "24 months of continuous cover" in result["answer"]
+    assert not backend.mock_calls
+
+
 def test_offline_comparison_followup_and_missing_evidence():
     with TestClient(app) as http:
 
