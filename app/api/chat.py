@@ -78,6 +78,9 @@ class Question(BaseModel):
         text = public.normalize(self.message)
         if not text:
             return ""
+        # An explicit account question supersedes any public plan or follow-up hint.
+        if payment_chat.intent(text):
+            return text
         if self.benefit_context:
             if self.benefit_context in {
                 "premium installment",
@@ -379,7 +382,7 @@ def dispatch_question(plan, text, credentials, backend, owner):
 
 def branch(intent, text, owner, backend):
     if intent in execution.TOOLS:
-        answer = execution.account_answer(owner, intent)
+        answer = execution.account_answer(owner, intent, text)
         path = "payment" if intent in ("history", "summary") else intent
         return ChatResponse(status="answered", path=path, answer=answer)
     if intent == "owned_coverage":
@@ -502,6 +505,8 @@ def suggested_section(text, plans):
     plan = "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
     q = re.sub(rf"^{plan}:\s*", "", q)
     q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
+    if re.fullmatch(r"(?:what is|what's) (?:the )?sum assured", q):
+        return "3"
     if re.fullmatch(
         rf"does (?:{plan}(?: plan| policy)?|this plan|it) cover maternity(?: expenses)?"
         r"|is maternity(?: coverage| cover| benefit)? (?:covered|included|available)"

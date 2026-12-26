@@ -5,11 +5,21 @@ import re
 HISTORY = re.compile(
     r"(?:show|list|display)(?: me)? (?:my )?(?:payment history|payments|premium payments)"
 )
+# Keep deadline questions distinct from public installment options and grace periods.
+_NEXT = r"(?:(?:my|the) )?next (?:(?:premium )?(?:instalment|payment)|premium)"
+NEXT_DUE = re.compile(
+    rf"(?:by )?when (?:should i|must i|do i (?:need|have) to) (?:pay|make) {_NEXT}"
+    rf"|when is {_NEXT}(?: due)?"
+    rf"|when will {_NEXT} be due"
+    rf"|(?:by )?when (?:should|must) {_NEXT} be paid"
+    rf"|(?:what is|what's|when is) (?:the |my )?(?:due date|deadline) (?:for|of) {_NEXT}"
+    rf"|(?:what is|what's) {_NEXT} due date"
+    rf"|{_NEXT} (?:due date|deadline)"
+)
 SUMMARY = re.compile(
     r"how many (?:of my )?(?:premium )?instalments (?:have i paid|i have paid|did i pay|are (?:still )?(?:remaining|left|paid|due|pending)|remain)"
     r"|how (?:many (?:more )?instalments (?:do i have|are there) (?:remaining|left)|much (?:do i (?:need to pay|owe)|is (?:due|outstanding|left)|have i paid|should i pay))"
     r"|what(?: is|'s) (?:the |my )?(?:amount (?:need |needed )?to be paid|amount i need to pay|outstanding (?:premium|balance)|next (?:instalment|payment)|amount due|remaining balance)"
-    r"|when is my next (?:payment|instalment)(?: due)?"
     r"|how much (?:of my |of the )?premium is (?:remaining|left|due|outstanding)"
     r"|have i missed any payments"
 )
@@ -19,16 +29,43 @@ PRIVATE = re.compile(
 )
 
 
+def normalized(text):
+    return (
+        text.casefold()
+        .replace("’", "'")
+        .rstrip("?.! ")
+        .replace("installment", "instalment")
+    )
+
+
 def intent(text):
-    q = text.casefold().rstrip("?.! ").replace("installment", "instalment")
+    q = normalized(text)
     if HISTORY.fullmatch(q):
         return "history"
-    if SUMMARY.fullmatch(q):
+    if NEXT_DUE.fullmatch(q) or SUMMARY.fullmatch(q):
         return "summary"
     return None
 
 
-def answer(data, kind):
+def deadline(summary):
+    lines = []
+    overdue = summary["overdue"]
+    today = summary["due_now"] - overdue
+    if overdue:
+        lines.append(f"₹{overdue:,} is overdue.")
+    if today:
+        lines.append(f"₹{today:,} is due today ({summary['as_of']:%d %b %Y}).")
+    if summary["next_due_date"]:
+        lines.append(
+            f"Your next installment of ₹{summary['next_amount']:,} is due on "
+            f"{summary['next_due_date']:%d %b %Y}."
+        )
+    return (
+        " ".join(lines) or "All installments are paid. No further payment is scheduled."
+    )
+
+
+def answer(data, kind, question=""):
     if kind == "history":
         rows = data["payments"]
         return (
@@ -37,6 +74,14 @@ def answer(data, kind):
                 for r in rows
             )
             or "No payment transactions were found for your account."
+        )
+    if NEXT_DUE.fullmatch(normalized(question)):
+        summaries = data["summaries"]
+        if len(summaries) == 1:
+            return deadline(summaries[0])
+        return (
+            "\n".join(f"{s['policy_id']} · {deadline(s)}" for s in summaries)
+            or "No policy was found for your account."
         )
     answers = []
     for s in data["summaries"]:

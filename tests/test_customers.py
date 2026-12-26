@@ -351,6 +351,59 @@ def test_payment_chat(client, snapshot, monkeypatch):
     assert not backend.mock_calls
 
 
+def test_next_installment_after_coverage_question(client, snapshot, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.api import chat
+
+    http, conn = client
+    member = login(client, "0000000083")
+    other = login(client, "0000000081")
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setattr(
+        chat.chat_runtime,
+        "allow_ai",
+        Mock(side_effect=AssertionError("Private read must stay local")),
+    )
+    first = http.post(
+        "/chat", json={"message": "What is the sum assured of my plan?"}, headers=member
+    ).json()
+    assert [(c["plan_id"], c["section"]) for c in first["citations"]] == [
+        ("FAMILY", "3")
+    ]
+
+    question = {"message": "By when should i pay the next installment?"}
+    guest = http.post("/chat", json=question).json()
+    assert guest["branches"][0]["status"] == "login"
+    assert not guest["citations"] and "₹" not in guest["answer"]
+    assert (
+        http.post(
+            "/chat", json=question, headers={"Authorization": "Bearer invalid"}
+        ).status_code
+        == 401
+    )
+    for body in (
+        question,
+        {**question, "plan_context": "Setu Family", "benefit_context": "sum insured"},
+    ):
+        reply = http.post("/chat", json=body, headers=member)
+        assert reply.headers["cache-control"] == "no-store"
+        data = reply.json()
+        assert data["path"] == "payment" and not data["citations"]
+        assert (
+            data["answer"] == "Your next installment of ₹7,700 is due on 01 Mar 2027."
+        )
+
+    answer = http.post("/chat", json=question, headers=other).json()["answer"]
+    assert "₹300 is overdue" in answer and "₹500 is due on 05 Jan 2027" in answer
+    assert "7,700" not in answer
+    conn.execute(
+        "INSERT INTO payments VALUES ('PAY9001','POL0083',2,7700,'paid','2026-12-25')"
+    )
+    paid = http.post("/chat", json=question, headers=member).json()["answer"]
+    assert "All installments are paid" in paid and "7,700" not in paid
+
+
 def test_payment_frequencies(client, snapshot):
     http, conn = client
     for phone, frequency, now, balance in [

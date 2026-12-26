@@ -36,10 +36,10 @@ def read(owner, name):
     return server.invoke_tool(owner, name, {})
 
 
-def account_answer(owner, intent):
+def account_answer(owner, intent, question=""):
     result = read(owner, TOOLS[intent])
     if intent in ("summary", "history"):
-        return payment_chat.answer(result, intent)
+        return payment_chat.answer(result, intent, question)
     if intent == "my_policy":
         return (
             "\n".join(

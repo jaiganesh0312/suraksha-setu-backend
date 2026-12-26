@@ -64,6 +64,39 @@ def test_mixed_turn_does_not_require_login_for_public_part():
     assert not member.login and not member.cache_eligible
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "By when should i pay the next installment?",
+        "When should I pay my next instalment?",
+        "When do I need to pay the next premium?",
+        "What's the due date for my next payment?",
+        "When is my next installment due?",
+        "By when must the next installment be paid?",
+    ],
+)
+def test_payment_deadlines_stay_private_and_local(question):
+    model, provider = fake_model()
+    plan = route(
+        question,
+        model=model,
+        redact=Mock(side_effect=AssertionError("Must stay local")),
+    )
+    assert plan.login == ("summary",) and not plan.ready and not plan.cache_eligible
+    assert plan.after_verification().ready == ("summary",)
+    provider.generate.assert_not_called()
+
+
+def test_mixed_payment_deadline():
+    plan = route(
+        "Does Setu Family cover maternity, and by when should I pay the next installment?"
+    )
+    assert plan.ready == ("policy",) and plan.login == ("summary",)
+    assert route("By when should I pay my brother's next installment?").ready == (
+        "refuse",
+    )
+
+
 def test_cache_and_private_access():
     assert route("Setu Basic room rent?").cache_eligible
     assert not route("Setu Basic coverage for user@example.org?").cache_eligible

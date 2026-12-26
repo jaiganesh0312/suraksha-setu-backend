@@ -99,7 +99,7 @@ Do not include identifiers or arguments in your response."""
 # Split only at the start of a new request, preserving "Family and Senior",
 # "pre and post hospitalisation" and clause-internal lists.
 BOUNDARY = re.compile(
-    r"(?:[,;?.] *| +and +| +also +)(?:and +)?(?:also +)?(?=(?:what|when|where|how|is|are|can|do|does|has|show|list|track|check|raise|open|create|file|could|would|please|compare|tell)\b)",
+    r"(?:[,;?.] *| +and +| +also +)(?:and +)?(?:also +)?(?=(?:what|by when|when|where|how|is|are|can|do|does|has|show|list|track|check|raise|open|create|file|could|would|please|compare|tell)\b)",
     re.IGNORECASE,
 )
 OWN_POLICY = re.compile(
