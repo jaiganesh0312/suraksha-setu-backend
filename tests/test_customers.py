@@ -796,3 +796,61 @@ def test_portal_checkout(client, monkeypatch):
     )
     assert http.post("/auth/logout", headers=headers).status_code == 200
     assert http.get("/me/profile", headers=headers).status_code == 401
+
+
+def test_email_access(client, monkeypatch):
+    from app.api import email_auth
+
+    http, conn = client
+    sent = []
+    monkeypatch.setattr(
+        email_auth, "deliver", lambda email, code: sent.append((email, code))
+    )
+
+    def issue(email):
+        return http.post("/auth/email/otp", json={"email": email})
+
+    def verify(email, code, mode="login"):
+        return http.post(
+            "/auth/email/access",
+            json={"email": email, "code": code, "mode": mode, "name": "Demo"},
+        )
+
+    email = "USER4@Example.COM"
+    assert issue(email).json()["demo_code"] == "123456"
+    assert not sent
+    result = verify(email, "123456")
+    headers = {"Authorization": "Bearer " + result.json()["access_token"]}
+    assert (
+        http.get("/me/profile", headers=headers).json()["member"]["email"]
+        == "user4@example.com"
+    )
+    assert verify(email, "123456").status_code == 401
+    other = "user@sub.example.com"
+    assert issue(other).json() == {"expires_in": 300}
+    assert issue(other).status_code == 429
+    assert len(sent) == 1 and sent[0][0] == other
+    assert verify(other, "123456", "register").status_code == 401
+    assert verify(other, sent[0][1], "register").status_code == 200
+    for address in ["a@example.com.invalid-domain", "new@example.org"]:
+        assert issue(address).status_code == 202
+        for _ in range(5):
+            assert verify(address, "123456").status_code == 401
+        assert verify(address, sent[-1][1], "register").status_code == 401
+    assert issue("name <test@example.com>").status_code == 422
+
+
+def test_email_delivery(monkeypatch):
+    from unittest.mock import patch
+    from app.api.email_auth import deliver
+
+    monkeypatch.setenv("EMAIL_USER", "sender@example.org")
+    monkeypatch.setenv("EMAIL_PASS", "fixture")
+    with patch("app.api.email_auth.smtplib.SMTP_SSL") as smtp:
+        deliver("member@example.org", "037519")
+        server = smtp.return_value.__enter__.return_value
+        server.login.assert_called_once_with("sender@example.org", "fixture")
+        message = server.send_message.call_args.args[0]
+        assert message["To"] == "member@example.org"
+        assert "037519" in message.get_content()
+        assert "037519" not in message["Subject"]

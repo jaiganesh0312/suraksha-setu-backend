@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.api.checkout import router as checkout_router
+from app.api.email_auth import router as email_router
 from app.api.auth import router as customer_router
 from app.api.chat import router
 from app.mcp_server.server import lifespan, mcp_router
@@ -42,6 +43,7 @@ async def private_responses(request, call_next):
 
 
 app.include_router(customer_router)
+app.include_router(email_router)
 app.include_router(checkout_router)
 
 app.include_router(mcp_router)
