@@ -5,6 +5,15 @@ import re
 HISTORY = re.compile(
     r"(?:show|list|display)(?: me)? (?:my )?(?:payment history|payments|premium payments)"
 )
+_LAST = r"(?:my |the )?(?:last|latest|previous|most recent) (?:premium )?(?:instalment|payment)"
+LAST_PAYMENT = re.compile(
+    rf"(?:when|how much) did i (?:pay(?: for)?|make) {_LAST}"
+    r"|when (?:did i last pay|was the last time i paid)(?: (?:an |my )?(?:instalment|premium))?"
+    r"|when did i last make a payment"
+    rf"|when was {_LAST}(?: paid| made)?"
+    rf"|(?:what was|what is|what's) (?:the date of )?{_LAST}(?: date)?"
+    rf"|show(?: me)? {_LAST}"
+)
 # Keep deadline questions distinct from public installment options and grace periods.
 _NEXT = r"(?:(?:my|the) )?next (?:(?:premium )?(?:instalment|payment)|premium)"
 NEXT_DUE = re.compile(
@@ -40,7 +49,7 @@ def normalized(text):
 
 def intent(text):
     q = normalized(text)
-    if HISTORY.fullmatch(q):
+    if HISTORY.fullmatch(q) or LAST_PAYMENT.fullmatch(q):
         return "history"
     if NEXT_DUE.fullmatch(q) or SUMMARY.fullmatch(q):
         return "summary"
@@ -65,9 +74,24 @@ def deadline(summary):
     )
 
 
+def last_payment(rows):
+    paid = [r for r in rows if r["status"] == "paid"]
+    if not paid:
+        return "No successful installment payments were found for your account."
+    # Receipts record a day, so there is no reliable order within that day.
+    latest = max(r["paid_on"] for r in paid)
+    return "\n".join(
+        f"You paid ₹{r['amount']:,} on {latest:%d %b %Y} toward installment {r['installment_no']}."
+        for r in paid
+        if r["paid_on"] == latest
+    )
+
+
 def answer(data, kind, question=""):
     if kind == "history":
         rows = data["payments"]
+        if LAST_PAYMENT.fullmatch(normalized(question)):
+            return last_payment(rows)
         return (
             "\n".join(
                 f"{r['policy_id']} · {r['paid_on'] or 'No settlement date'} · INR {r['amount']:,} · {r['status']}"

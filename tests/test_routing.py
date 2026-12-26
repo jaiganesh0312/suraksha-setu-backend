@@ -65,25 +65,33 @@ def test_mixed_turn_does_not_require_login_for_public_part():
 
 
 @pytest.mark.parametrize(
-    "question",
+    "question, intent",
     [
-        "By when should i pay the next installment?",
-        "When should I pay my next instalment?",
-        "When do I need to pay the next premium?",
-        "What's the due date for my next payment?",
-        "When is my next installment due?",
-        "By when must the next installment be paid?",
+        ("By when should i pay the next installment?", "summary"),
+        ("When should I pay my next instalment?", "summary"),
+        ("When do I need to pay the next premium?", "summary"),
+        ("What's the due date for my next payment?", "summary"),
+        ("When is my next installment due?", "summary"),
+        ("By when must the next installment be paid?", "summary"),
+        ("When did i pay my last installment?", "history"),
+        ("When did I last pay an instalment?", "history"),
+        ("When was my most recent premium payment?", "history"),
+        ("When did I make my last payment?", "history"),
+        ("What was the date of my last payment?", "history"),
+        ("How much did I pay for my last installment?", "history"),
+        ("Show me my latest payment", "history"),
+        ("When was the last time I paid my installment?", "history"),
     ],
 )
-def test_payment_deadlines_stay_private_and_local(question):
+def test_payment_dates_stay_private_and_local(question, intent):
     model, provider = fake_model()
     plan = route(
         question,
         model=model,
         redact=Mock(side_effect=AssertionError("Must stay local")),
     )
-    assert plan.login == ("summary",) and not plan.ready and not plan.cache_eligible
-    assert plan.after_verification().ready == ("summary",)
+    assert plan.login == (intent,) and not plan.ready and not plan.cache_eligible
+    assert plan.after_verification().ready == (intent,)
     provider.generate.assert_not_called()
 
 

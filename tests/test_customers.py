@@ -404,6 +404,57 @@ def test_next_installment_after_coverage_question(client, snapshot, monkeypatch)
     assert "All installments are paid" in paid and "7,700" not in paid
 
 
+def test_last_payment_after_next_due(client, snapshot):
+    http, conn = client
+    member = login(client, "0000000083")
+    other = login(client, "0000000081")
+    question = {"message": "When did i pay my last installment?"}
+    guest = http.post("/chat", json=question).json()
+    assert guest["branches"][0]["status"] == "login" and "₹" not in guest["answer"]
+    next_due = http.post(
+        "/chat",
+        json={"message": "By when should i pay the next installment?"},
+        headers=member,
+    ).json()
+    assert "01 Mar 2027" in next_due["answer"]
+    conn.execute("""
+        INSERT INTO payments VALUES
+        ('PAY9101','POL0083',2,7700,'pending',NULL),
+        ('PAY9102','POL0083',2,7700,'failed',NULL),
+        ('PAY9103','POL0083',2,7700,'paid','2027-03-01')
+    """)
+    reply = http.post("/chat", json=question, headers=member)
+    assert reply.headers["cache-control"] == "no-store"
+    assert reply.json()["path"] == "payment"
+    assert (
+        reply.json()["answer"] == "You paid ₹7,700 on 01 Sep 2026 toward installment 1."
+    )
+    partial = http.post("/chat", json=question, headers=other).json()
+    assert partial["answer"] == "You paid ₹200 on 05 Dec 2026 toward installment 6."
+    conn.execute("""
+        INSERT INTO payments VALUES
+        ('PAY9104','POL0081',6,300,'paid','2026-12-25'),
+        ('PAY9105','POL0081',7,500,'paid','2026-12-25')
+    """)
+    updated = http.post("/chat", json=question, headers=other).json()
+    assert updated["answer"].splitlines() == [
+        "You paid ₹300 on 25 Dec 2026 toward installment 6.",
+        "You paid ₹500 on 25 Dec 2026 toward installment 7.",
+    ]
+    conn.execute("DELETE FROM payments WHERE id='PAY0089'")
+    empty = http.post("/chat", json=question, headers=member).json()
+    assert (
+        empty["answer"]
+        == "No successful installment payments were found for your account."
+    )
+    refused = http.post(
+        "/chat",
+        json={"message": "When did my brother pay his last installment?"},
+        headers=member,
+    ).json()
+    assert refused["status"] == "refused"
+
+
 def test_payment_frequencies(client, snapshot):
     http, conn = client
     for phone, frequency, now, balance in [
