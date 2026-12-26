@@ -271,7 +271,7 @@ def chat(
     classifier = getattr(backend, "intent_model", None)
     with trace.stage("routing"):
         # Exact published questions never require hosted classification.
-        if suggested_section(text, catalog()) or escalation.instructions(text):
+        if suggested_sections(text, catalog()) or escalation.instructions(text):
             classifier = None
         plan = routing.route(
             text,
@@ -478,6 +478,23 @@ SUGGESTIONS = {
 }
 
 
+def suggested_sections(text, plans):
+    """Resolve a benefit and an optional second question about general waits."""
+    question = text.casefold().replace("’", "'").rstrip("?.! ")
+    waits = re.search(
+        r"(?:[,?.] *| +)(?:and )?(?:what (?:are|is)|what's) (?:the )?"
+        r"(?:general )?waiting periods?(?: for (?:the )?plan)?$"
+        r"|(?:[,?.] *| +)(?:and )?what waiting periods? (?:apply|are there)$",
+        question,
+    )
+    benefit = suggested_section(question[: waits.start()] if waits else question, plans)
+    if not benefit:
+        return ()
+    if waits:
+        return (benefit, "5") if benefit.startswith("4.") else ()
+    return (benefit,)
+
+
 def suggested_section(text, plans):
     # Strip only the plan filter or a trailing plan qualifier for topic matching.
     # Resolve the scope separately using the entire masked question.
@@ -485,6 +502,14 @@ def suggested_section(text, plans):
     plan = "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
     q = re.sub(rf"^{plan}:\s*", "", q)
     q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
+    if re.fullmatch(
+        rf"does (?:{plan}(?: plan| policy)?|this plan|it) cover maternity(?: expenses)?"
+        r"|is maternity(?: coverage| cover| benefit)? (?:covered|included|available)"
+        r"|(?:what is|what's) (?:the )?maternity waiting period"
+        r"|maternity — (?:how long (?:do i have to|must i|do i) wait|what is the waiting period)",
+        q,
+    ):
+        return "4.5"
     follow_up = re.fullmatch(
         r"(.+?) — (?:what about|and) (?:setu )?(?:basic|family|senior)(?: plan)?", q
     )
@@ -532,27 +557,40 @@ def policy_answer(text, backend, *, expected=None):
     try:
         masked = public.mask_local(text)
         plans = catalog()
-        section = (
-            "10"
+        sections = (
+            ("10",)
             if escalation.instructions(masked)
-            else "11"
+            else ("11",)
             if payment_chat.public_terms(masked)
-            else suggested_section(masked, plans)
+            else suggested_sections(masked, plans)
         )
-        if section and not any(name.casefold() in masked.casefold() for name in plans):
+        if sections and not any(name.casefold() in masked.casefold() for name in plans):
             scopes = tuple(plans.values())
         else:
             scopes = resolve_plans(masked, plans)
         if expected and scopes != (expected,):
             raise ClarificationRequired("Unverified plan")
-        if section:
+        if sections:
             clauses = [
                 c
                 for c in load_chunks()
-                if c.section == section and (c.plan_id, c.version) in scopes
+                if c.section in sections and (c.plan_id, c.version) in scopes
             ]
-            if {(c.plan_id, c.version) for c in clauses} != set(scopes):
+            if {(c.plan_id, c.version, c.section) for c in clauses} != {
+                (*scope, section) for scope in scopes for section in sections
+            }:
                 raise unavailable()
+            if len(sections) > 1:
+                return ChatResponse(
+                    status="answered",
+                    path="rule",
+                    answer="\n\n".join(
+                        f"{c.plan_name} · {c.heading.split(' > ')[-1]} (§{c.section})\n{c.text}"
+                        for c in clauses
+                    ),
+                    citations=[citation(c) for c in clauses],
+                )
+            section = sections[0]
             # An exact section lookup avoids paid inference for known wording.
             by_plan = {}
             for c in clauses:

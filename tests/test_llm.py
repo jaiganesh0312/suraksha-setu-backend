@@ -294,3 +294,30 @@ def test_foreign_treatment_rule_requires_evidence():
         router, question, {("SENIOR", "1.0"): Evidence((clause,), ())}
     )
     assert result.rule == "inconsistent_abstention"
+
+
+def test_multiline_clause_must_match_every_line_in_citation_order():
+    clauses = tuple(
+        c for c in load_chunks() if c.plan_id == "FAMILY" and c.section in {"4.5", "5"}
+    )
+    groups = {("FAMILY", "1.0"): Evidence(clauses, ())}
+    question = "Does Setu Family cover maternity, and what are the waiting periods?"
+    maternity = clauses[0].text
+    initial, existing = clauses[1].text.splitlines()
+
+    def check(lines):
+        router, _ = setup_router("```json\n" + structured([1, 2], lines) + "\n```")
+        return answer_from_evidence(router, question, groups)
+
+    answer = check([maternity, initial, existing])
+    assert not answer.abstained and answer.evidence == clauses
+    assert all(c.text in answer.text for c in clauses)
+    for lines in (
+        [maternity.replace("50,000", "75,000"), initial, existing],
+        [maternity, initial.split(".")[0] + ".", existing],
+        [maternity, existing, initial],
+        [maternity, initial],
+        [maternity, initial, existing, "Additional unverified text"],
+    ):
+        rejected = check(lines)
+        assert rejected.abstained and not rejected.citations

@@ -566,3 +566,62 @@ def test_public_installment_followup_and_private_request():
             "/chat", json={**follow, "message": "Show my payment history"}
         ).json()
         assert private["status"] == "refused" and not private["citations"]
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_combined_maternity_and_waiting_periods(monkeypatch, live):
+    monkeypatch.setenv("LLM_ENABLED", str(live))
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", str(live))
+    monkeypatch.setattr(
+        chat.chat_runtime,
+        "allow_ai",
+        Mock(side_effect=AssertionError("Must stay local")),
+    )
+    with TestClient(app) as http:
+        for body in (
+            {
+                "message": "Does Setu Family cover maternity, and what are the waiting periods?"
+            },
+            {
+                "message": "Is maternity covered? What waiting periods apply?",
+                "plan_context": "Setu Family",
+            },
+        ):
+            reply = http.post("/chat", json=body)
+            assert reply.status_code == 200
+            result = reply.json()
+            assert result["status"] == "answered" and result["path"] == "rule"
+            assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+                ("FAMILY", "4.5"),
+                ("FAMILY", "5"),
+            ]
+            assert all(c["excerpt"] in result["answer"] for c in result["citations"])
+            for text in ("50,000", "24 months", "30 days", "accidents", "36 months"):
+                assert text in result["answer"]
+        for plan in ("Basic", "Senior"):
+            reply = http.post(
+                "/chat",
+                json={
+                    "message": f"Does Setu {plan} cover maternity and what are the waiting periods?"
+                },
+            ).json()
+            assert "Maternity expenses are not covered" in reply["answer"]
+            assert "50,000" not in reply["answer"]
+            assert {c["plan_id"] for c in reply["citations"]} == {plan.upper()}
+
+
+def test_maternity_shortcut_preserves_scope_and_other_intents(client):
+    http, backend = client
+    result = http.post(
+        "/chat",
+        json={
+            "message": "Does Setu Family cover maternity and when is my next installment due?"
+        },
+    ).json()
+    assert [b["status"] for b in result["branches"]] == ["answered", "login"]
+    assert [c["section"] for c in result["citations"]] == ["4.5"]
+    assert not chat.suggested_sections(
+        "Does Setu Family cover maternity abroad, and what are the waiting periods?",
+        chat.catalog(),
+    )
+    backend.retrieve.assert_not_called()
