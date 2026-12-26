@@ -124,6 +124,40 @@ def test_account_reads_stay_private_and_local(question, intent):
     provider.generate.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "If i get injured in Aregntina, Can i make a claim",
+        "If i get my hand injured, Can i make a claim",
+        "My leg is broken, Can i make a claim",
+        "I got my chest burnt, Can i make a claim",
+        "I slipped on the stairs, can I submit a claim",
+    ],
+)
+def test_hypothetical_claim_preserves_context_and_access_gates(question):
+    model, provider = fake_model()
+    plan = route(
+        question + "??", model=model, redact=Mock(side_effect=AssertionError())
+    )
+    assert plan.ready == ("policy",) and not plan.login
+    provider.generate.assert_not_called()
+    assert route(question + " under my policy?").login == ("owned_coverage",)
+    mixed = route(question + " and where is my claim?")
+    assert mixed.ready == ("policy",) and mixed.login == ("claims",)
+    assert not mixed.cache_eligible
+    assert route(question + " and open a ticket?").ready == ("clarify",)
+    assert route(question + " and approve my claim?").ready == ("refuse",)
+    assert route(question + " and should I take painkillers?").ready == ("refuse",)
+
+
+def test_filing_request_keeps_prior_account_requests_separate():
+    assert not route("Can we file a claim for an injury?").cache_eligible
+    plan = route("Where is my claim and can I make a claim?")
+    assert plan.login == ("claims",) and plan.ready == ("policy",)
+    assert not plan.cache_eligible
+    assert route("How much do I owe and can I file a claim?").login == ("summary",)
+
+
 def test_mixed_payment_deadline():
     plan = route(
         "Does Setu Family cover maternity, and by when should I pay the next installment?"

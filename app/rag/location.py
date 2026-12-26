@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 FOREIGN = {
+    "argentina",
     "singapore",
     "nepal",
     "thailand",

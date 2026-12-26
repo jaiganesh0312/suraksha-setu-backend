@@ -22,6 +22,7 @@ from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
 from app.rag import embed
 from app.rag.chunk import load_chunks
+from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import hybrid_search
 from app.rag.local import local_answer
 from app.rag.resolver import ClarificationRequired, resolve_plans
@@ -557,12 +558,82 @@ def suggested_section(text, plans):
     return SUGGESTIONS.get(q + "?")
 
 
+def filing_answer(scopes):
+    # Verify the accident exception for each plan, even when their other waits differ.
+    accident = (
+        "No illness is covered in the first 30 days. This does not apply to accidents."
+    )
+    clauses = [
+        c
+        for c in load_chunks()
+        if (c.plan_id, c.version) in scopes and c.section in {"5", "8"}
+    ]
+    waits = {
+        (c.plan_id, c.version)
+        for c in clauses
+        if c.section == "5" and accident in c.text
+    }
+    claims = {(c.plan_id, c.version): c.text for c in clauses if c.section == "8"}
+    if waits != set(scopes) or claims.keys() != waits or len(set(claims.values())) != 1:
+        return ChatResponse(
+            status="abstained",
+            answer="I couldn’t verify the same waiting periods and filing terms for all selected plans. Please contact support.",
+        )
+    return ChatResponse(
+        status="answered",
+        path="rule",
+        answer=(
+            "You can submit a claim for review. Coverage depends on the cause, the treatment "
+            "you received and the policy exclusions. If this was an accident, the initial "
+            "30-day illness waiting period doesn’t apply (§5)."
+            f"\n\nHow to file (§8)\n{next(iter(claims.values()))}"
+        ),
+        citations=[citation(c) for c in clauses],
+    )
+
+
+def location_claim_answer(question, scopes):
+    exclusions = [
+        c
+        for c in load_chunks()
+        if (c.plan_id, c.version) in scopes
+        and c.section == "7"
+        and c.text.strip().casefold() == "treatment outside india"
+    ]
+    if {(c.plan_id, c.version) for c in exclusions} != set(scopes):
+        return ChatResponse(
+            status="abstained",
+            answer="I couldn’t verify the treatment location rule for every selected plan. You can ask support to check.",
+        )
+    region = claim_treatment_region(question)
+    if region == "domestic":
+        answer = (
+            "For treatment in India, the exclusion for treatment outside India (§7) doesn’t apply. "
+            "The claim still needs review under the other policy terms."
+        )
+    elif region == "foreign":
+        answer = "The treatment would be outside India. Section 7 excludes those treatment costs."
+    else:
+        answer = (
+            "Section 7 excludes treatment outside India. If you’re injured abroad but treated in India, "
+            "the injury location alone doesn’t rule out a claim. Other policy terms still apply. "
+            "Where would you receive treatment?"
+        )
+    return ChatResponse(
+        status="answered",
+        path="rule",
+        answer=answer,
+        citations=[citation(c) for c in exclusions],
+    )
+
+
 def policy_answer(text, backend, *, expected=None):
     if decision := guard(text):
         return decision
     try:
         masked = public.mask_local(text)
         plans = catalog()
+        scenario = claim_scenario(masked)
         sections = (
             ("10",)
             if escalation.instructions(masked)
@@ -570,12 +641,18 @@ def policy_answer(text, backend, *, expected=None):
             if payment_chat.public_terms(masked)
             else suggested_sections(masked, plans)
         )
-        if sections and not any(name.casefold() in masked.casefold() for name in plans):
+        if (sections or scenario) and not any(
+            name.casefold() in masked.casefold() for name in plans
+        ):
             scopes = tuple(plans.values())
         else:
             scopes = resolve_plans(masked, plans)
         if expected and scopes != (expected,):
             raise ClarificationRequired("Unverified plan")
+        if scenario == "filing":
+            return filing_answer(scopes)
+        if scenario == "location":
+            return location_claim_answer(masked, scopes)
         if sections:
             clauses = [
                 c

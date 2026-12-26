@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from app.agents import escalation
 from app.api import payment_chat
 from app.llm.router import ModelError, Router, Usage
+from app.rag.claim_questions import claim_scenario
 from app.safety import public
 
 Intent = Literal[
@@ -204,6 +205,7 @@ def classify_part(q: str) -> Intent | None:
         return "owned_coverage"
     if (
         POLICY.search(q)
+        or claim_scenario(q)
         or re.search(
             r"\b(?:policy wording|notify|admission|file a claim|reject a claim|admissible claim|buy setu)\b",
             q,
@@ -226,11 +228,24 @@ def classify_part(q: str) -> Intent | None:
 
 def split_request(text: str):
     """Keep text outside graph state. Use the same boundaries for planning and dispatch."""
-    parts = [
-        part.strip(" ,.?")
-        for part in BOUNDARY.split(text.replace("’", "'").rstrip("!?. "))
-    ]
-    return [(classify_part(part.casefold()), part) for part in parts]
+    parts = []
+    for fragment in BOUNDARY.split(text.replace("’", "'").rstrip("!?. ")):
+        part = fragment.strip(" ,.?")
+        # A description before a filing question is usually background. Keep
+        # independent account operations, safety checks and writes separate.
+        if parts and claim_scenario(part):
+            label, previous = parts[-1]
+            if label in {None, "unsupported"} or (
+                label == "policy"
+                and re.match(
+                    r"^(?:setu \w+: )?(?:if |i\b|my |we |our )", previous, re.IGNORECASE
+                )
+                and not claim_scenario(previous)
+            ):
+                parts.pop()
+                part = f"{previous}, {part}"
+        parts.append((classify_part(part.casefold()), part))
+    return parts
 
 
 def signals(text: str) -> tuple[Intent, ...]:
@@ -291,7 +306,7 @@ def needs_model(text: str) -> bool:
         or "ticket" in q
     ):
         return False
-    if payment_chat.public_terms(q) or account_read(q):
+    if payment_chat.public_terms(q) or account_read(q) or claim_scenario(q):
         return False
     if BOUNDARY.search(q):
         # Punctuation can separate background from its question. Preserve
@@ -393,6 +408,7 @@ def route(
     candidate = not (
         public.PII.search(text)
         or BOUNDARY.search(text)
+        or claim_scenario(text)
         or re.search(r"\b(?:my|mine|our|me|i|account|customer)\b", text, re.IGNORECASE)
     )
     result = _GRAPH.invoke(
