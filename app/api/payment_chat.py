@@ -42,13 +42,16 @@ NEXT_DUE = re.compile(
     rf"|(?:when is|{_WHAT}) {_NEXT} (?:date|due)"
 )
 _EARLY = (
-    r"(?:(?:(?:my|the) )?(?:next )?(?:premium )?(?:instalments?|premium) )?"
+    r"(?:(?:(?:my|the) )?(?:next )?(?:(?:premium )?instalments?|premium) )?"
     r"(?:early|in advance|ahead of schedule|before (?:my |the |its )?due date)"
 )
 _BENEFIT = r"(?:benefits?|advantages?|discounts?|savings?|rewards?)"
-EARLY_PAYMENT = re.compile(
-    rf"(?:(?:should|must|why should) i pay|do i (?:need|have) to pay|what happens if i pay) {_EARLY}"
-    rf"|(?:is it (?:better|worth it|beneficial|necessary|advisable) to pay|is it worth paying) {_EARLY}"
+EARLY_TIMING = re.compile(
+    rf"(?:(?:should|must) i pay|do i (?:need|have) to pay|is it (?:better|necessary|advisable) to pay) {_EARLY}"
+    r"(?: or (?:wait|pay on (?:the |my )?due date))?"
+)
+EARLY_BENEFITS = re.compile(
+    rf"(?:why should i pay|what happens if i pay|is it (?:worth it|beneficial) to pay|is it worth paying) {_EARLY}"
     rf"|(?:(?:is there|are there|(?:do|will) i get|will i receive) )?(?:any |an? )?{_BENEFIT} if i pay {_EARLY}"
     rf"|(?:(?:what are|what is|what's|are there|is there) )?(?:the |any |an? )?{_BENEFIT} (?:of|to|for|in) paying {_EARLY}"
     rf"|(?:will|do) i (?:save money|pay less|benefit) if i pay {_EARLY}"
@@ -183,16 +186,20 @@ def premium(summary):
     )
 
 
-def early_payment(summary):
+def early_timing(summary):
     if not summary["remaining_installments"]:
         return "All installments are paid. There’s nothing to pay early."
     if summary["due_now"]:
-        timing = f"{due_now(summary)} The earliest unpaid installment is already due."
-    else:
-        timing = f"Paying early is optional. {deadline(summary)}"
+        return f"{due_now(summary)} The earliest unpaid installment is already due."
+    return f"{deadline(summary)} Paying early is optional. You can pay on the due date."
+
+
+def early_benefits(summary):
+    if summary["due_now"] or not summary["remaining_installments"]:
+        return early_timing(summary) + " There’s no early payment discount."
     return (
-        f"{timing} Paying ahead can help you avoid missing a due date, "
-        "but there’s no early payment discount."
+        "Paying ahead can help you avoid missing the due date. There’s no early payment discount. "
+        f"The amount is ₹{summary['next_amount']:,} whether you pay now or on {summary['next_due_date']:%d %b %Y}."
     )
 
 
@@ -238,7 +245,8 @@ def summary_renderer(q):
         (NEXT_DUE, deadline),
         (DUE_NOW, due_now),
         (PREMIUM, premium),
-        (EARLY_PAYMENT, early_payment),
+        (EARLY_TIMING, early_timing),
+        (EARLY_BENEFITS, early_benefits),
         (PAY_HELP, payment_help),
         (SCHEDULE, schedule),
         (REMAINING, lambda s: schedule(s, paid=False)),

@@ -387,6 +387,8 @@ def test_early_payment_questions_follow_the_live_schedule(client, snapshot):
     benefits = "Any benefits if i pay my installment early?"
     answer = ask(benefits)
     assert "avoid missing" in answer and "no early payment discount" in answer
+    assert "₹7,700 whether you pay now or on 01 Mar 2027" in answer
+    assert answer != timing
     overdue = ask(benefits, other)
     assert "₹300" in overdue and "overdue" in overdue and "₹7,700" not in overdue
     assert "optional" not in overdue
