@@ -522,15 +522,14 @@ def test_failed_coverage_preserves_claim_and_payment(client, monkeypatch, snapsh
     message = "Is cataract surgery covered under my policy, where is my claim, and how much premium is remaining?"
     response = http.post("/chat", json={"message": message}, headers=headers)
     result = response.json()
-    assert [b["status"] for b in result["branches"]] == [
-        "unavailable",
-        "answered",
-        "answered",
-    ]
+    assert [b["status"] for b in result["branches"]] == ["answered"] * 3
     assert (
         "CLM0001" in result["answer"] and "Total outstanding INR 0" in result["answer"]
     )
-    assert "PRIVATE" not in response.text and not result["citations"]
+    assert "PRIVATE" not in response.text
+    assert [(c["plan_id"], c["section"]) for c in result["citations"]] == [
+        ("BASIC", "4.4")
+    ]
     backend.retrieve.assert_not_called()
     backend.router.generate.assert_not_called()
 
@@ -1438,3 +1437,71 @@ def test_retry_durable_signed_capture_after_interruption(client, monkeypatch):
     )
     history = http.get("/me/payments/history", headers=headers).json()
     assert len(history["payments"]) == 1 and not history["reviews"]
+
+
+def test_chat_history_is_optional_scoped_and_excludes_private_results(client):
+    http, conn = client
+    owner = login(client, "0000000004")
+    other = login(client, "0000000007")
+
+    def ask(msg, headers, **kwargs):
+        return http.post("/chat", json={"message": msg, **kwargs}, headers=headers)
+
+    message = "What is the room rent for Setu Family?"
+    ask(message, owner)
+    assert http.get("/me/chats", headers=owner).json() == {"chats": []}
+    assert ask(message, {}, save_history=True).status_code == 401
+    thread = ask(message, owner, save_history=True).json()["conversation_id"]
+    assert thread and not ask(message, other).json()["conversation_id"]
+    options = {"save_history": True, "conversation_id": thread}
+    path = "/me/chats/" + thread
+    assert http.get(path, headers=other).status_code == 404
+    assert http.get("/me/chats", headers=other).json() == {"chats": []}
+    assert ask("Raise a ticket", other, **options).status_code == 404
+    http.post(path + "/delete", headers=other, json={})
+    private = ask("Where is my claim?", owner, **options)
+    assert "CLM0001" in private.text
+    turns = http.get(path, headers=owner).json()["turns"]
+    assert len(turns) == 2 and turns[1]["private"]
+    assert "CLM0001" not in str(turns) and "single private room" in str(turns)
+    assert http.get("/me/chats", headers=owner).json()["chats"][0]["title"] == message
+    http.post(path + "/delete", headers=owner, json={})
+    assert http.get(path, headers=owner).status_code == 404
+    assert ask(message, owner, **options).status_code == 404
+    thread = ask(message, owner, save_history=True).json()["conversation_id"]
+    conn.execute("UPDATE chat_threads SET updated_at=now()-interval '31 days'")
+    assert http.get("/me/chats/" + thread, headers=owner).status_code == 404
+
+
+def test_hybrid_budget_is_per_member_and_exhaustion_stays_local(client, monkeypatch):
+    from app.api import chat
+
+    http, conn = client
+    owner = login(client, "0000000004")
+    other = login(client, "0000000007")
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_MEMBER_AI_TURNS", "1")
+    monkeypatch.setenv("CHAT_GUEST_AI_TURNS", "1")
+    calls = []
+
+    def offline(text):
+        calls.append(text)
+        raise OSError("simulated outage")
+
+    monkeypatch.setattr(chat.public, "redact", offline)
+    monkeypatch.setattr(chat.chat_runtime, "cache", chat.chat_runtime.PublicCache())
+    for headers in (owner, owner, other, {}, {}):
+        data = http.post(
+            "/chat",
+            json={"message": "How much will Setu Family pay for a road ambulance?"},
+            headers=headers,
+        ).json()
+        assert data["path"] == "fallback" and "3,000" in data["answer"]
+    assert len(calls) == 3
+    conn.execute("UPDATE chat_usage SET window_start=now()-interval '11 minutes'")
+    http.post(
+        "/chat",
+        json={"message": "How much will Setu Family pay for a road ambulance?"},
+        headers=owner,
+    )
+    assert len(calls) == 4

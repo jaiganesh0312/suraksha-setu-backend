@@ -5,6 +5,7 @@ import subprocess
 from datetime import datetime
 from functools import lru_cache
 from typing import Annotated, Literal
+from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -12,7 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.agents import escalation, execution, routing
-from app.api import auth, payment_chat
+from app.api import auth, chat_runtime, payment_chat
+from app.db import chat as history
 from app.db.policies import connect
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
@@ -21,6 +23,7 @@ from app.llm.router import ModelError, Router
 from app.rag import embed
 from app.rag.chunk import load_chunks
 from app.rag.hybrid import hybrid_search
+from app.rag.local import local_answer
 from app.rag.resolver import ClarificationRequired, resolve_plans
 from app.safety import public
 
@@ -35,7 +38,9 @@ class ChatSettings(BaseSettings):
         env_file=".env", env_prefix="CHAT_", extra="ignore"
     )
     enabled: bool = False
-    intent_model_enabled: bool = True
+    intent_model_enabled: bool = False
+    member_ai_turns: int = Field(default=20, ge=0)
+    guest_ai_turns: int = Field(default=40, ge=0)
 
 
 class Question(BaseModel):
@@ -44,9 +49,18 @@ class Question(BaseModel):
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
     ]
 
+    save_history: bool = Field(default=False, strict=True)
+    conversation_id: UUID | None = None
     plan_context: Literal["Setu Basic", "Setu Family", "Setu Senior"] | None = None
     benefit_context: (
         Literal[
+            "sum insured",
+            "day care",
+            "cataract",
+            "waiting period",
+            "exclusions",
+            "hospitalisation",
+            "cancellation",
             "maternity",
             "room rent",
             "ambulance",
@@ -65,6 +79,18 @@ class Question(BaseModel):
         if not text:
             return ""
         if self.benefit_context:
+            if self.benefit_context in {
+                "premium installment",
+                "premium installments",
+            } and re.fullmatch(
+                r"(?:what about|and) (?:setu )?(?:basic|family|senior)(?: plan)?[?.! ]*",
+                text,
+                re.IGNORECASE,
+            ):
+                # Convert a narrowly recognized public follow-up into the
+                # existing payment grammar. Never rewrite an account request.
+                name = re.search(r"basic|family|senior", text, re.IGNORECASE)[0].title()
+                return f"Can I pay for Setu {name} in installments?"
             text = f"{self.benefit_context} — {text}"
         if self.plan_context:
             text = f"{self.plan_context}: {text}"
@@ -107,6 +133,8 @@ class TicketReceipt(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    conversation_id: UUID | None = None
+    history_error: bool = False
     ticket: TicketReceipt | None = None
     branches: list[Branch] = Field(default_factory=list)
     path: str = "guard"
@@ -122,12 +150,26 @@ def catalog():
 
 
 class ChatService:
-    def __init__(self):
+    def __init__(self, trace=None, credentials=None):
+        self.trace = trace or chat_runtime.Trace()
         self.router = configured_router()
         # ChatService is request-scoped. Reuse a detector result only for
         # identical inputs within this request.
-        self.redact = lru_cache(maxsize=1)(public.redact)
         settings = ChatSettings()
+        self.local_enabled = settings.enabled
+
+        @lru_cache(maxsize=1)
+        def authorize():
+            return chat_runtime.allow_ai(credentials, settings, self.trace)
+
+        @lru_cache(maxsize=1)
+        def redact(text):
+            if not authorize():
+                raise ModelError("Local search only")
+            with self.trace.stage("redaction"):
+                return public.redact(text)
+
+        self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
         self.intent_model = (
             self.router if self.enabled and settings.intent_model_enabled else None
@@ -137,9 +179,10 @@ class ChatService:
         return embed.invoke(text)
 
     def retrieve(self, text):
-        result = self.embed_query(text)
+        with self.trace.stage("embedding"):
+            result = self.embed_query(text)
         embed.validate(result)
-        with connect() as conn:
+        with self.trace.stage("retrieval"), connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
             return hybrid_search(conn, text, result["embedding"], catalog())
 
@@ -152,9 +195,14 @@ def unavailable():
     )
 
 
-def service():
+def service(
+    request: Request,
+    credentials: Annotated[
+        auth.HTTPAuthorizationCredentials | None, Depends(auth.bearer)
+    ],
+):
     try:
-        return ChatService()
+        return ChatService(request.state.trace, credentials)
     except (ValueError, OSError):
         raise unavailable() from None
 
@@ -206,23 +254,79 @@ def chat(
         raise HTTPException(422, "Enter a policy question.")
     if request.query_params:
         raise HTTPException(422, "Query parameters are not accepted.")
+    if body.conversation_id and not body.save_history:
+        raise HTTPException(422, "Enable history to resume a conversation.")
+    owner = None
+    if body.save_history:
+        if not credentials or not auth.AuthSettings().demo_enabled:
+            raise HTTPException(401, "Sign in to save chats.")
+        with auth.connect() as conn:
+            owner = auth.owner(conn, credentials)
+            if body.conversation_id and not history.read_thread(
+                conn, owner, body.conversation_id
+            ):
+                raise HTTPException(404, "Saved chat was not found.")
+
+    trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
-    plan = routing.route(
-        text,
-        model=classifier if isinstance(classifier, Router) else None,
-        redact=backend.redact,
-    )
+    with trace.stage("routing"):
+        # Exact published questions never require hosted classification.
+        if suggested_section(text, catalog()) or escalation.instructions(text):
+            classifier = None
+        plan = routing.route(
+            text,
+            model=classifier if isinstance(classifier, Router) else None,
+            redact=backend.redact,
+        )
+        if plan.source == "unavailable":
+            plan = routing.route(text)
+
+    key = None
+    result = None
+    if plan.cache_eligible and not guard(text) and not re.search(r"\d", text):
+        key = chat_runtime.cache.key(text, (backend.enabled, backend.local_enabled))
+        result = chat_runtime.cache.read(key)
+        trace.cache = "hit" if result else "miss"
+    if result is None:
+        with trace.stage("answer"):
+            result = dispatch_question(plan, text, credentials, backend, owner)
+        if key is not None:
+            chat_runtime.cache.write(key, result)
+    trace.path = result.path
+    if body.save_history:
+        # History never stores account snapshots, rejected input or ticket actions.
+        if plan.login or result.status == "refused":
+            turn = {"message": "Account or restricted request", "private": True}
+        else:
+            turn = {
+                "message": public.mask_local(body.message),
+                "result": result.model_dump(
+                    mode="json", exclude={"conversation_id", "history_error"}
+                ),
+            }
+        try:
+            with auth.connect() as conn:
+                result.conversation_id = history.save_turn(
+                    conn, owner, body.conversation_id, turn
+                )
+            result.history_error = result.conversation_id is None
+        except chat_runtime.DB_ERRORS:
+            result.history_error = True
+    return result
+
+
+def dispatch_question(plan, text, credentials, backend, owner):
     if plan.ready == ("refuse",):
         return guard(text) or ChatResponse(
             status="refused", answer="I can’t handle that request."
         )
     if "my old policy" in text.casefold() and not plan.ready:
         return guard(text)
-    owner = None
     if plan.login and credentials and auth.AuthSettings().demo_enabled:
         try:
-            with auth.connect() as conn:
-                owner = auth.owner(conn, credentials)
+            if owner is None:
+                with auth.connect() as conn:
+                    owner = auth.owner(conn, credentials)
         except psycopg.Error:
             raise unavailable() from None
         plan = plan.after_verification()
@@ -231,9 +335,19 @@ def chat(
             return ChatResponse(
                 status="refused",
                 answer="Sign in to open a support ticket. No ticket was opened.",
+                branches=[
+                    Branch(
+                        intent="ticket", status="login", answer="Sign in to continue."
+                    )
+                ],
             )
         return ChatResponse(
-            status="refused", answer="Sign in to check your policy, claims or payments."
+            status="refused",
+            answer="Sign in to check your policy, claims or payments.",
+            branches=[
+                Branch(intent=i, status="login", answer="Sign in to continue.")
+                for i in plan.login
+            ],
         )
     mixed = len(plan.ready) + len(plan.login) > 1
 
@@ -371,6 +485,23 @@ def suggested_section(text, plans):
     plan = "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
     q = re.sub(rf"^{plan}:\s*", "", q)
     q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
+    follow_up = re.fullmatch(
+        r"(.+?) — (?:what about|and) (?:setu )?(?:basic|family|senior)(?: plan)?", q
+    )
+    if follow_up:
+        return {
+            "sum insured": "3",
+            "room rent": "4.1",
+            "hospitalisation": "4.2",
+            "ambulance": "4.3",
+            "day care": "4.4",
+            "cataract": "4.4",
+            "maternity": "4.5",
+            "waiting period": "5",
+            "co-payment": "6",
+            "exclusions": "7",
+            "cancellation": "9",
+        }.get(follow_up[1])
     if re.fullmatch(
         r"(?:(?:what is|what's|how much is) (?:the )?)?room rent(?: limits?| cap)?",
         q,
@@ -378,6 +509,20 @@ def suggested_section(text, plans):
         rf"compare {plan}(?:(?:, | and | vs ){plan})+ room rent(?: limits?)?", q
     ):
         return "4.1"
+    if re.fullmatch(
+        r"(?:does "
+        + plan
+        + r" cover (?:an? )?(?:road )?ambulance|what is the (?:road )?ambulance limit|is (?:an? )?(?:road )?ambulance covered)",
+        q,
+    ):
+        return "4.3"
+    for topic, section in (
+        ("co-payment percentages", "6"),
+        ("maternity benefits", "4.5"),
+        ("waiting periods for pre-existing conditions", "5"),
+    ):
+        if re.fullmatch(rf"compare {plan}(?:(?:, | and | vs ){plan})+ {topic}", q):
+            return section
     return SUGGESTIONS.get(q + "?")
 
 
@@ -429,26 +574,50 @@ def policy_answer(text, backend, *, expected=None):
                 ),
                 citations=[citation(c) for c in clauses],
             )
-        if not backend.enabled:
+        if not backend.enabled and not backend.local_enabled:
             raise unavailable()
-        answer = (
-            public_rule(masked, scopes[0], load_chunks()) if len(scopes) == 1 else None
-        )
+        corpus = load_chunks()
+        answer = public_rule(masked, scopes[0], corpus) if len(scopes) == 1 else None
+        route = "rule"
+        if answer is None and backend.enabled:
+            try:
+                question = backend.redact(masked)
+                if decision := guard(question):
+                    return decision
+                if resolve_plans(question, catalog()) != scopes:
+                    raise ClarificationRequired("Plan changed during masking")
+                groups = backend.retrieve(question)
+                # Refuse stale, partial or out-of-scope vector snapshots. Only
+                # the current public files can supply evidence to generation.
+                if set(groups) != set(scopes) or any(
+                    not group.ranked
+                    or any(
+                        c not in corpus or (c.plan_id, c.version) != scope
+                        for c in group.ranked + group.supporting
+                    )
+                    for scope, group in groups.items()
+                ):
+                    raise ModelError("Policy index needs a refresh")
+                answer = answer_from_evidence(backend.router, question, groups)
+                if answer.usage or answer.outcome == "generation_stopped":
+                    route = "generation"
+            except ClarificationRequired:
+                raise
+            except (
+                ModelError,
+                subprocess.SubprocessError,
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                *chat_runtime.DB_ERRORS,
+            ):
+                # Keep rejected model responses separate from transport failures.
+                # Only the latter fall back to local evidence.
+                answer = None
         if answer is None:
-            question = backend.redact(masked)
-            if decision := guard(question):
-                return decision
-            if resolve_plans(question, catalog()) != scopes:
-                raise ClarificationRequired("Plan changed during masking")
-            groups = backend.retrieve(question)
-            if set(groups) != set(scopes):
-                raise unavailable()
-            answer = answer_from_evidence(backend.router, question, groups)
-        route = (
-            "generation"
-            if answer.usage or answer.outcome == "generation_stopped"
-            else "rule"
-        )
+            route = "fallback" if backend.enabled else "local"
+            answer = local_answer(masked, scopes, corpus)
         if answer.outcome == "clarification":
             return ChatResponse(status="clarification", answer=answer.text, path=route)
         if answer.abstained:

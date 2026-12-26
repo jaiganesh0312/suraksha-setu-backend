@@ -11,9 +11,12 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import router as customer_router
 from app.api.chat import router
+from app.api.chat_history import router as history_router
+from app.api.chat_runtime import trace_chat
 from app.api.checkout import recover
 from app.api.checkout import router as checkout_router
 from app.api.email_auth import router as email_router
+from app.db.chat import purge_expired
 from app.db.policies import close_pool
 from app.mcp_server.server import lifespan as mcp_lifespan
 from app.mcp_server.server import mcp_router
@@ -28,6 +31,10 @@ async def sweep():
             logging.getLogger(__name__).error(
                 "Payment reconciliation failed. Check the database and gateway configuration."
             )
+        try:
+            await run_in_threadpool(purge_expired)
+        except Exception:  # noqa: BLE001 - isolate cleanup from payment recovery
+            logging.getLogger(__name__).error("Chat retention cleanup failed.")
 
 
 @asynccontextmanager
@@ -98,6 +105,8 @@ async def private_responses(request, call_next):
 
 
 app.include_router(customer_router)
+app.include_router(history_router)
+app.middleware("http")(trace_chat)
 app.include_router(email_router)
 app.include_router(checkout_router)
 

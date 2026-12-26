@@ -1,0 +1,107 @@
+"""Extract relevant published clauses when remote retrieval is unavailable."""
+
+import re
+from collections import Counter
+from math import log
+
+from app.llm.facts import verified_text
+from app.llm.policy import PolicyAnswer, abstain, grounding_error
+from app.rag.hybrid import SYNONYMS, support
+from app.rag.location import overseas
+
+# Normalize the customer's vocabulary to words used in the source documents.
+ALIASES = {
+    **SYNONYMS,
+    r"\b(?:hospital room|room charges?|room fees?)\b": "room rent",
+    r"\b(?:annual cover|coverage amount|coverage limit|insurance amount)\b": "sum insured",
+    r"\b(?:pregnan\w*|childbirth|delivery)\b": "maternity",
+    r"\b(?:emergency transport|ambulances?)\b": "ambulance",
+    r"\b(?:teeth|tooth|dentist)\b": "dental",
+    r"\b(?:glasses|eyeglasses)\b": "spectacles",
+    r"\b(?:claim form|file a claim|claim process|claim documents?)\b": "reimbursement cashless",
+    r"\b(?:cancel\w*|free look)\b": "cancellation",
+    r"\b(?:first (?:week|month)|accidents?|initial wait)\b": "waiting periods",
+    r"\b(?:copays?|co pay|copayment|co-pay)\b": "co-payment",
+    r"\b(?:ped|preexisting|pre existing)\b": "pre-existing",
+}
+# General insurance vocabulary alone is insufficient evidence for an answer.
+STOP = set(
+    """what which when where could should does have that there need policy policies
+setu basic family senior plan plans benefit benefits insurance health coverage covered cover
+covers eligible limit limits amount cost costs fees charges days year years months hospitals
+hospital care every only applies treatment expenses surgery claim claims payment payments
+admissible much before after without with under from about tell explain include included
+includes details please would reimburse paid rules compare between these outside india""".split()  # noqa: SIM905
+)
+
+
+def terms(text):
+    text = text.casefold().replace("hospitalization", "hospitalisation")
+    text = re.sub(r"\bco[- ]?payment\b", "copayment", text)
+    text = text.replace("day care", "daycare")
+    return set(re.findall(r"[a-z]{4,}", text)) - STOP
+
+
+def ranked_clauses(question, clauses):
+    q = question.casefold()
+    expanded = (
+        q
+        + " "
+        + " ".join(value for pattern, value in ALIASES.items() if re.search(pattern, q))
+    )
+    query = terms(expanded)
+    docs = [(c, terms(c.heading), terms(c.text)) for c in clauses]
+    counts = Counter(t for _, heading, body in docs for t in heading | body)
+    weights = {t: log((len(docs) + 1) / counts[t]) for t in query if counts[t]}
+    scores = []
+    for c, heading, body in docs:
+        score = sum(
+            w * (3 if t in heading else 1)
+            for t, w in weights.items()
+            if t in heading or t in body
+        )
+        if score:
+            scores.append((score, c))
+    scores.sort(key=lambda pair: -pair[0])
+    if not scores:
+        return []
+    # Preserve section boundaries, including split clauses and exclusion exceptions.
+    strongest = scores[0][0]
+    keys = []
+    for score, c in scores:
+        key = c.clause_id or c.section
+        if score >= strongest * 0.6 and key not in keys and len(keys) < 3:
+            keys.append(key)
+    return [c for key in keys for c in clauses if (c.clause_id or c.section) == key]
+
+
+def local_answer(question, scopes, corpus):
+    selected = []
+    for scope in scopes:
+        clauses = [c for c in corpus if (c.plan_id, c.version) == scope]
+        primary = ranked_clauses(question, clauses)
+        if overseas(question):
+            primary = [c for c in clauses if c.clause_id == "7.5"] + primary
+        if not primary:
+            return abstain("no_evidence", "no_local_match")
+        selected.extend(primary)
+        selected.extend(support(question, primary, clauses))
+    evidence = tuple(dict.fromkeys(selected))
+    if grounding_error(question, evidence):
+        return abstain("no_evidence", "insufficient_local_evidence")
+    lines = []
+    for c in evidence:
+        wording = verified_text(question, c, c.text)
+        label = f"{c.plan_name} (§{c.section})"
+        if c.section == "7":
+            label += " · Exclusions"
+        lines.append(f"{label}\n{wording}")
+    return PolicyAnswer(
+        "\n\n".join(lines),
+        tuple(c.citation for c in evidence),
+        False,
+        None,
+        "rule_answered",
+        "local_search",
+        evidence=evidence,
+    )

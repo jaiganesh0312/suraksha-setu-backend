@@ -57,7 +57,7 @@ Only backend code that has verified the session may pass `authenticated=True`. E
 | advisor | Ask for a named plan. Personalized recommendations are pending. |
 | clarify / unsupported / refuse | Request details, explain a limitation or decline an unsafe request |
 
-With `CHAT_ENABLED=true` and `LLM_ENABLED=true`, free-form single read requests use the configured `intent` model by default. Set `CHAT_INTENT_MODEL_ENABLED=false` for local routing. Local masking precedes Comprehend, then the classifier receives redacted text. Identical input can reuse the detector result within the same request. Classification can incur a model call before a policy answer. Explicit ticket actions, recognized local payment commands, safety refusals and mixed-turn splitting stay deterministic.
+Intent routing runs locally by default. Setting `CHAT_INTENT_MODEL_ENABLED=true` with both chat and LLM enabled permits hosted classification of free-form reads. Exact policy shortcuts bypass the classifier. Local masking precedes Comprehend, then the classifier receives redacted text. Identical input can reuse the detector result within the same request. Classification can incur a model call before a policy answer. Explicit ticket actions, recognized local payment commands, safety refusals and mixed-turn splitting stay deterministic.
 
 The classifier returns one validated label. It cannot supply tool arguments, choose a customer or create a ticket. A private label requires bearer verification before any lookup. The original plan is reused after authentication. Invalid output or provider failure produces clarification. The offline fallback recognizes first-person claim questions without a fixed sentence template.
 
@@ -169,28 +169,43 @@ Prospective buyers can ask `POST /chat` with `{"message":"I want to buy Setu Fam
 
 All three fictional plans allow annual, half-yearly, quarterly and monthly premiums with a higher total for installments on new purchases. The grace period is 15 days for monthly payments and 30 days for the other schedules. Frequency changes are allowed only at renewal. An overdue balance can still be within the grace period. The app makes no automatic coverage or lapse decision. A claim co-payment is a separate §6 rule.
 
-## Public policy chat
+## Policy chat
 
-POST /chat accepts only a JSON object with a message of 1–1,000 characters. Try this clarification with no paid calls after starting FastAPI.
+Run `uv run python -m app.db.customers migrate` on existing demo databases before starting the backend. This adds usage counters and optional conversation storage. The initial seed includes the same migration.
+
+| Mode | CHAT_ENABLED | LLM_ENABLED | CHAT_INTENT_MODEL_ENABLED |
+| --- | --- | --- | --- |
+| Local wording search | true | false | false |
+| Hybrid with local intent routing | true | true | false |
+| Hybrid with optional hosted classification | true | true | true |
+
+`POST /chat` accepts a message of 1–1,000 characters and optional validated plan and benefit context. Use a plan name or the plan selector for questions about specific wording.
 
 ```sh
-curl -X POST http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"message":"Is maternity covered?"}'
+curl -X POST http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '{"message":"Does Setu Family cover an ambulance?"}'
 ```
 
-Responses include status (answered, clarification, refused or abstained), answer, citations and comparison rows. Citations contain the plan ID, plan name, version, public section number, heading and exact excerpt. No customer identifiers are accepted. A ticket offer does not create a ticket. Invalid requests return 422 without echoing request values. Disabled or unavailable dependencies return 503 for requests requiring live inference.
+Exact shortcuts, including the ambulance example, use the numbered policy files directly. Account operations require a verified session. Hybrid mode can use AWS for other policy questions. With the LLM disabled, a missing AI allowance, or a service outage, local search ranks the current published headings and clauses using keyword overlap, synonyms and term rarity. It quotes the matching plan and version or abstains when evidence is insufficient. Stale vector results are discarded before generation. Rejected model answers stay rejected. Setting `CHAT_ENABLED=false` disables broader policy search while keeping the pre-existing public shortcuts and account commands.
+
+The server caches up to 256 verified public answers for five minutes per process. Changes to the policy files invalidate cache keys. Personal, mixed, failed and fallback turns bypass storage. Customer queries and records stay out of the shared cache. Logs contain a request ID, route, cache status, AI reservation status and latency measurements. The proxy forwards `X-Request-ID` and `Server-Timing` for chat diagnostics.
+
+Hosted inference is limited to 20 turns per verified account and 40 turns shared by guests per ten minutes. Set `CHAT_MEMBER_AI_TURNS` and `CHAT_GUEST_AI_TURNS` to change those allowances. Zero disables that group's hosted requests. One turn can use several AWS calls. Failed attempts count. A database outage disables new paid calls. Local answers remain available.
+
+Signed-in users can opt into `save_history` and pass the returned `conversation_id` on later turns. `GET /me/chats` lists their conversations, `GET /me/chats/{id}` loads one and `POST /me/chats/{id}/delete` removes it. Each member can keep 30 chats of 40 turns each. Threads expire after 30 days of inactivity. Private account and restricted requests become placeholders. Other turns store locally masked questions and answers in PostgreSQL. Do not enter sensitive information. Anyone with access to a shared example.com demo account can see its saved conversations.
 
 Live policy Q&A requires the loaded PostgreSQL corpus and an AWS CLI profile with access to Comprehend, Titan V2 and a compatible Bedrock generation model. For the previously tested APAC generation profile, set these values locally in .env and restart the backend only when ready to incur charges.
 
 ```dotenv
 CHAT_ENABLED=true
 LLM_ENABLED=true
+CHAT_INTENT_MODEL_ENABLED=false
 LLM_PROVIDER=bedrock
 LLM_MODEL_ID=apac.amazon.nova-lite-v1:0
 ```
 
-A named question such as "Compare Family and Senior co-pay" can incur a Comprehend detection call, a Titan embedding and a generation call. A configured fallback may add one generation call. Chat does not reuse the evaluation cache. Local checks mask common identifiers before Comprehend receives the remaining text. Detection errors stop the request. Only masked questions go to embedding and generation. The APAC profile can process requests across regions.
+A named question such as "Compare Family and Senior co-pay" can incur a Comprehend detection call, a Titan embedding and a generation call. A configured fallback may add one generation call. Chat does not reuse the evaluation cache. Local checks mask common identifiers before Comprehend receives the remaining text. Detection errors stop outbound model calls and trigger local policy search. Only masked questions go to embedding and generation. The APAC profile can process requests across regions.
 
-Use fictional data on localhost only. Input rules and PII detection are imperfect. Public policy Q&A has no account access. Rate limiting and per-user spending caps are pending. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
+Use fictional data on localhost only. Input rules and PII detection are imperfect. Public policy Q&A has no account access. Turn limits do not guarantee a maximum AWS spend. Add abuse controls before external deployment. Test with `uv run python -m pytest tests/test_chat.py`. Set TEST_PGVECTOR=1 for the local integration test with simulated AWS responses.
 
 ## Policy ingestion
 
@@ -367,9 +382,9 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path distinguishes guard, rule, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. Mysuru (Mysore) and Pune are recognized as domestic. Facility descriptions such as a private hospital or an ICU are ignored as geographic evidence. Unknown capitalized place names can trigger a country question. Unrecognized lowercase names may be missed.
+The response path distinguishes guard, rule, local, fallback, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. Mysuru (Mysore) and Pune are recognized as domestic. Facility descriptions such as a private hospital or an ICU are ignored as geographic evidence. Unknown capitalized place names can trigger a country question. Unrecognized lowercase names may be missed.
 
-Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the HTTP request ends with 503 before any model call.
+Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the route uses local policy search without further hosted calls.
 
 ### Public chat security evaluation
 

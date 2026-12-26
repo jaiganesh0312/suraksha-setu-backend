@@ -126,14 +126,17 @@ def test_failure_no_leak(client):
     http, backend = client
     backend.redact.side_effect = ValueError("SECRET")
     response = http.post("/chat", json={"message": "Setu Basic sum insured?"})
-    assert response.status_code == 503 and "SECRET" not in response.text
+    assert response.status_code == 200 and "SECRET" not in response.text
+    assert response.json()["path"] == "fallback"
+    assert "300,000" in response.json()["answer"]
     backend.retrieve.assert_not_called()
     backend.redact.side_effect = lambda text: text
     backend.retrieve.side_effect = ModelError("SECRET")
-    assert (
-        http.post("/chat", json={"message": "Setu Basic sum insured?"}).status_code
-        == 503
-    )
+    reply = http.post("/chat", json={"message": "Setu Basic sum insured?"})
+    assert reply.status_code == 200 and "SECRET" not in reply.text
+    assert reply.json()["path"] == "fallback"
+    assert reply.json()["citations"][0]["section"] == "3"
+    backend.retrieve.assert_called_once()
 
 
 def test_detector_bounds():
@@ -452,3 +455,114 @@ def test_filtered_suggestions_use_only_selected_plan(client, question, section):
         ("FAMILY", section)
     }
     backend.retrieve.assert_not_called()
+
+
+def test_offline_policy_questions_use_only_scoped_wording(monkeypatch):
+    from evals.questions import cases
+
+    monkeypatch.setattr(
+        "subprocess.run", Mock(side_effect=AssertionError("Must stay local"))
+    )
+    with TestClient(app) as http:
+        for row in cases():
+            reply = http.post("/chat", json={"message": row["question"]})
+            data = reply.json()
+            assert data["status"] == "answered", (row, data)
+            assert {c["plan_id"] for c in data["citations"]} == {row["plan_id"]}
+            assert row["section"] in {c["section"] for c in data["citations"]}, (
+                row,
+                data,
+            )
+            assert all(c["excerpt"] in data["answer"] for c in data["citations"])
+
+
+def test_offline_comparison_followup_and_missing_evidence():
+    with TestClient(app) as http:
+
+        def ask(message, **context):
+            return http.post("/chat", json={"message": message, **context}).json()
+
+        result = ask("Compare Setu Family and Setu Senior ambulance benefits")
+        assert {c["plan_id"] for c in result["citations"]} == {"FAMILY", "SENIOR"}
+        result = ask("What about Setu Senior?", benefit_context="ambulance")
+        assert "2,500" in result["answer"]
+        assert {c["plan_id"] for c in result["citations"]} == {"SENIOR"}
+        assert ask("Does Setu Basic cover a heart transplant?")["status"] == "abstained"
+        assert ask("Does Setu Family cover an ambulance?")["path"] == "rule"
+        assert ask("What is my claim status?")["branches"][0]["status"] == "login"
+
+
+def test_shortcuts_bypass_paid_classification(monkeypatch):
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "true")
+    monkeypatch.setattr(
+        chat.chat_runtime,
+        "allow_ai",
+        Mock(side_effect=AssertionError("no paid stages")),
+    )
+    with TestClient(app) as http:
+        for message in (
+            "What is the room rent for Setu Family?",
+            "Does Setu Family cover an ambulance?",
+            "Can I pay my premium in installments?",
+            "What are the exclusions?",
+        ):
+            r = http.post("/chat", json={"message": message})
+            assert r.json()["path"] == "rule"
+            assert "total;dur=" in r.headers["server-timing"]
+            assert len(r.headers["x-request-id"]) == 32
+
+
+def test_public_cache_skips_personal_queries_and_failed_answers(monkeypatch):
+    cache = chat.chat_runtime.PublicCache()
+    monkeypatch.setattr(chat.chat_runtime, "cache", cache)
+    with TestClient(app) as http:
+        for message in (
+            "What is the room rent for my policy?",
+            "What is the room rent for Setu Basic and show my payments?",
+            "user@example.org Setu Family room rent?",
+            "Does Setu Family cover robotic operations?",
+        ):
+            http.post("/chat", json={"message": message})
+        assert not cache.entries
+        message = "What is the room rent for Setu Family?"
+        first = http.post("/chat", json={"message": message})
+        assert len(cache.entries) == 1
+        monkeypatch.setattr(
+            chat, "policy_answer", Mock(side_effect=AssertionError("cache miss"))
+        )
+        assert http.post("/chat", json={"message": message}).json() == first.json()
+
+
+def test_old_vector_wording_cannot_enter_a_prompt(client):
+    from dataclasses import replace
+
+    http, backend = client
+    current = next(
+        c for c in load_chunks() if c.plan_id == "FAMILY" and c.section == "4.3"
+    )
+    old = replace(current, text="Outdated limit")
+    backend.retrieve.return_value = {("FAMILY", "1.0"): Evidence((old,), ())}
+    r = http.post(
+        "/chat",
+        json={"message": "What will Setu Family pay for road ambulance expenses?"},
+    )
+    assert r.json()["path"] == "fallback"
+    assert current.text in r.json()["answer"] and old.text not in r.text
+    backend.router.generate.assert_not_called()
+
+
+def test_public_installment_followup_and_private_request():
+    with TestClient(app) as http:
+        follow = {
+            "benefit_context": "premium installments",
+            "message": "What about Setu Basic?",
+        }
+        data = http.post("/chat", json=follow).json()
+        assert [(c["plan_id"], c["section"]) for c in data["citations"]] == [
+            ("BASIC", "11")
+        ]
+        private = http.post(
+            "/chat", json={**follow, "message": "Show my payment history"}
+        ).json()
+        assert private["status"] == "refused" and not private["citations"]

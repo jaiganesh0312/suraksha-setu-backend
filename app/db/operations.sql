@@ -37,3 +37,16 @@ CREATE TABLE IF NOT EXISTS otp_limits (
     window_start timestamptz NOT NULL DEFAULT clock_timestamp(),
     requests integer NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS chat_threads (
+    id uuid PRIMARY KEY,
+    customer_id text NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    turns jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_threads_owner ON chat_threads(customer_id, updated_at DESC);
+CREATE TABLE IF NOT EXISTS chat_usage (
+    bucket bytea PRIMARY KEY,
+    window_start timestamptz NOT NULL DEFAULT clock_timestamp(),
+    requests integer NOT NULL DEFAULT 1
+);
