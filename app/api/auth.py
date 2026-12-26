@@ -78,8 +78,24 @@ def digest(token):
     return hashlib.sha256(token.encode()).digest()
 
 
+class Access(Verification):
+    mode: str = Field(pattern="^(register|login)$")
+    name: str = Field(default="", max_length=80)
+
+
 @router.post("/auth/verify")
 def verify(body: Verification, conn: DB, response: Response):
+    return authenticate(body, conn, response)
+
+
+@router.post("/auth/access")
+def access(body: Access, conn: DB, response: Response):
+    if body.mode == "register" and not body.name.strip():
+        raise HTTPException(422, "Enter your name.")
+    return authenticate(body, conn, response)
+
+
+def authenticate(body, conn, response):
     # Lock the challenge until consumption and session creation commit together.
     row = conn.execute(
         """
@@ -97,13 +113,28 @@ def verify(body: Verification, conn: DB, response: Response):
         # Returning normally commits the failed attempt.
         response.status_code = 401
         return {"detail": "Invalid or expired code."}
+    if isinstance(body, Access):
+        exists = conn.execute(
+            "SELECT 1 FROM customers WHERE phone=%s", (body.phone,)
+        ).fetchone()
+        if bool(exists) != (body.mode == "login"):
+            response.status_code = 409
+            return {
+                "detail": "Account exists. Sign in with this code."
+                if exists
+                else "Register with this code first."
+            }
     conn.execute(
         "UPDATE mock_inbox SET attempts=0, code='' WHERE phone=%s", (body.phone,)
     )
     conn.execute(
-        """INSERT INTO customers (id,phone) VALUES (%s,%s)
+        """INSERT INTO customers (id,phone,name) VALUES (%s,%s,%s)
         ON CONFLICT (phone) DO NOTHING""",
-        (str(uuid4()), body.phone),
+        (
+            str(uuid4()),
+            body.phone,
+            body.name.strip() if isinstance(body, Access) else None,
+        ),
     )
     token = secrets.token_urlsafe(32)
     conn.execute(
@@ -153,3 +184,30 @@ def payment_summary(conn: DB, customer: Owner):
 @router.get("/me/payments/history")
 def payment_history(conn: DB, customer: Owner):
     return {"payments": history_for(conn, customer)}
+
+
+@router.get("/me/profile")
+def profile(conn: DB, customer: Owner):
+    from psycopg.rows import dict_row
+
+    with conn.cursor(row_factory=dict_row) as cur:
+        member = cur.execute(
+            "SELECT name,phone,city,email FROM customers WHERE id=%s", (customer,)
+        ).fetchone()
+        tickets = cur.execute(
+            "SELECT id,summary,status,created_at FROM tickets WHERE customer_id=%s ORDER BY created_at DESC",
+            (customer,),
+        ).fetchall()
+    return {"member": member, "tickets": tickets}
+
+
+@router.post("/auth/logout")
+def logout(
+    conn: DB, credentials: Annotated[HTTPAuthorizationCredentials, Depends(bearer)]
+):
+    if credentials:
+        conn.execute(
+            "DELETE FROM customer_sessions WHERE digest=%s",
+            (digest(credentials.credentials),),
+        )
+    return {"ok": True}

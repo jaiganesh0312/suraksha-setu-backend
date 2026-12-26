@@ -21,6 +21,12 @@ def seed(conn):
                 id text PRIMARY KEY, name text, email text, phone text UNIQUE NOT NULL,
                 city text, dob date
             );
+            CREATE TABLE IF NOT EXISTS checkouts (
+                id text PRIMARY KEY, customer_id text NOT NULL REFERENCES customers,
+                policy text NOT NULL, plan text NOT NULL, installment integer NOT NULL,
+                amount integer NOT NULL, link text UNIQUE NOT NULL, url text NOT NULL,
+                paid boolean NOT NULL DEFAULT false
+            );
             CREATE TABLE IF NOT EXISTS plans (
                 id text PRIMARY KEY, name text NOT NULL, si integer NOT NULL,
                 base integer NOT NULL, rules jsonb NOT NULL

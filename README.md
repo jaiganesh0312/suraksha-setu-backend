@@ -392,3 +392,11 @@ These cases were used to tune the rules. The 100% combined result exceeds the 95
 ### End-to-end agent evaluation
 
 Run `env -u SURAKSHA_DATABASE_URL uv run python -m evals.agents` with local PostgreSQL and cached evaluation vectors. The default run uses fictional accounts, rolls back writes and makes no AWS calls. See [agent evaluation](docs/agent-evaluation.md) for measured results, limitations and opt-in live call budgets.
+
+## Customer portal and Razorpay test mode
+
+Run the customer seed again to create the checkout table. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. Use the local mock inbox described above for both registration and login. Demo accounts and test payments only.
+
+For hosted test checkout configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Subscribe to payment_link.paid at /webhooks/razorpay through an HTTPS endpoint exposing only that path. Keep the mock login server private. Never use real customer data or live keys.
+
+Purchases use an annual premium for one adult at the entered age. Existing installment checkout selects the oldest unpaid balance. Return to the dashboard and refresh after payment. A verified matching webhook records the payment. A pending link is reused on retry. Expired links, conflicting balances and refunds require manual reconciliation.

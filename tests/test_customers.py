@@ -734,3 +734,65 @@ def test_recorded_claim_followups_use_only_verified_session(client, monkeypatch)
     assert checked == 5
     assert provider.generate.call_count == 3 * checked
     backend.retrieve.assert_not_called()
+
+
+def test_portal_checkout(client, monkeypatch):
+    import hmac, json, httpx
+
+    http, conn = client
+    payload = challenge(client, "0009999876")
+    assert (
+        http.post("/auth/access", json={**payload, "mode": "login"}).status_code == 409
+    )
+    session = http.post(
+        "/auth/access", json={**payload, "mode": "register", "name": "Test Member"}
+    ).json()
+    headers = {"Authorization": "Bearer " + session["access_token"]}
+    assert (
+        http.get("/me/profile", headers=headers).json()["member"]["name"]
+        == "Test Member"
+    )
+    for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+        monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_fixture")
+
+    def create(url, **kwargs):
+        return httpx.Response(
+            200,
+            json={"id": "plink_demo", "short_url": "https://example.org"},
+            request=httpx.Request("POST", url),
+        )
+
+    monkeypatch.setattr(httpx, "post", create)
+    for age, status in [(49, 422), (81, 422), (50, 200)]:
+        assert (
+            http.post(
+                "/me/checkout", headers=headers, json={"plan": "SENIOR", "age": age}
+            ).status_code
+            == status
+        )
+    assert not http.get("/me/policy", headers=headers).json()["policies"]
+    ref = conn.execute("SELECT id FROM checkouts").fetchone()[0]
+    link = {
+        "reference_id": ref,
+        "id": "plink_demo",
+        "currency": "INR",
+        "amount_paid": 3080000,
+        "status": "paid",
+    }
+    raw = json.dumps(
+        {"event": "payment_link.paid", "payload": {"payment_link": {"entity": link}}}
+    ).encode()
+    assert http.post("/webhooks/razorpay", content=raw).status_code == 403
+    sig = hmac.new(b"rzp_test_fixture", raw, "sha256").hexdigest()
+    for _ in range(2):
+        assert (
+            http.post(
+                "/webhooks/razorpay", content=raw, headers={"X-Razorpay-Signature": sig}
+            ).status_code
+            == 200
+        )
+    assert (
+        len(http.get("/me/payments/history", headers=headers).json()["payments"]) == 1
+    )
+    assert http.post("/auth/logout", headers=headers).status_code == 200
+    assert http.get("/me/profile", headers=headers).status_code == 401
