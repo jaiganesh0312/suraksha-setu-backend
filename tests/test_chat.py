@@ -408,3 +408,47 @@ def test_all_plan_suggestions(client, question, section):
     }
     assert {c["section"] for c in response["citations"]} == {section}
     backend.retrieve.assert_not_called()
+
+
+def test_room_rent_without_live_services(monkeypatch):
+    monkeypatch.setenv("CHAT_ENABLED", "true")
+    monkeypatch.setenv("LLM_ENABLED", "false")
+    with TestClient(app) as http:
+        for message, expected in [
+            (
+                "What is the room rent for setu family?",
+                {"FAMILY": "single private room"},
+            ),
+            ("What's the room rent cap under Setu Basic?", {"BASIC": "3,000 per day"}),
+            (
+                "What is the room rent limit in Setu Senior?",
+                {"SENIOR": "5,000 per day"},
+            ),
+            (
+                "Compare Setu Basic, Setu Family, Setu Senior room rent limits.",
+                {"BASIC": "3,000", "FAMILY": "single private room", "SENIOR": "5,000"},
+            ),
+        ]:
+            result = http.post("/chat", json={"message": message})
+            assert result.status_code == 200, message
+            data = result.json()
+            assert data["status"] == "answered" and data["path"] == "rule"
+            assert {c["plan_id"] for c in data["citations"]} == set(expected)
+            for c in data["citations"]:
+                assert c["section"] == "4.1" and c["version"] == "1.0"
+                assert expected[c["plan_id"]] in c["excerpt"]
+                assert c["excerpt"] in data["answer"]
+
+
+@pytest.mark.parametrize("question,section", chat.SUGGESTIONS.items())
+def test_filtered_suggestions_use_only_selected_plan(client, question, section):
+    http, backend = client
+    backend.enabled = False
+    result = http.post(
+        "/chat", json={"message": question, "plan_context": "Setu Family"}
+    )
+    assert result.status_code == 200
+    assert {(c["plan_id"], c["section"]) for c in result.json()["citations"]} == {
+        ("FAMILY", section)
+    }
+    backend.retrieve.assert_not_called()

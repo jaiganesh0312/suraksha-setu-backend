@@ -1,5 +1,6 @@
 """Route public wording questions and authenticated account lookups."""
 
+import re
 import subprocess
 from datetime import datetime
 from functools import lru_cache
@@ -363,19 +364,36 @@ SUGGESTIONS = {
 }
 
 
+def suggested_section(text, plans):
+    # Strip only the plan filter or a trailing plan qualifier for topic matching.
+    # Resolve the scope separately using the entire masked question.
+    q = text.casefold().replace("’", "'").rstrip("?.! ")
+    plan = "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
+    q = re.sub(rf"^{plan}:\s*", "", q)
+    q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
+    if re.fullmatch(
+        r"(?:(?:what is|what's|how much is) (?:the )?)?room rent(?: limits?| cap)?",
+        q,
+    ) or re.fullmatch(
+        rf"compare {plan}(?:(?:, | and | vs ){plan})+ room rent(?: limits?)?", q
+    ):
+        return "4.1"
+    return SUGGESTIONS.get(q + "?")
+
+
 def policy_answer(text, backend, *, expected=None):
     if decision := guard(text):
         return decision
     try:
         masked = public.mask_local(text)
+        plans = catalog()
         section = (
             "10"
             if escalation.instructions(masked)
             else "11"
             if payment_chat.public_terms(masked)
-            else SUGGESTIONS.get(masked.casefold())
+            else suggested_section(masked, plans)
         )
-        plans = catalog()
         if section and not any(name.casefold() in masked.casefold() for name in plans):
             scopes = tuple(plans.values())
         else:
