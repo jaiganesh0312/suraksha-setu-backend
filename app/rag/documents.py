@@ -9,7 +9,8 @@ from functools import lru_cache
 from app.rag.vocabulary import normalize_terms
 
 from .chunk import PolicyChunk, load_chunks
-from .metadata import descriptor, manifest, parse
+from .metadata import descriptor, parse
+from .revisions import check, revision
 from .settings import settings
 
 ROOT = settings.pdf_dir
@@ -281,19 +282,14 @@ class Index:
 
 
 @lru_cache(maxsize=16)
-def snapshot(path, mtime):
-    return Index(extract(path))
+def snapshot(path, expected):
+    result = Index(extract(path))
+    check(path, expected)
+    return result
 
 
 def index(path):
-    sidecar = manifest(path)
-    return snapshot(
-        path,
-        (
-            path.stat().st_mtime_ns,
-            sidecar.stat().st_mtime_ns if sidecar.exists() else None,
-        ),
-    )
+    return snapshot(path, revision(path))
 
 
 def search(path, query):

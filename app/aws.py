@@ -1,12 +1,15 @@
 """Lazy clients shared by request threads. Never include AWS payloads in errors."""
 
+import logging
 import os
+import re
 from threading import BoundedSemaphore, Lock
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+log = logging.getLogger(__name__)
 _clients = {}
 _lock = Lock()
 _CAPACITY = int(os.getenv("AWS_INFERENCE_CONCURRENCY", "8"))
@@ -37,6 +40,7 @@ def client(service):
 def call(service, operation, **params):
     # Avoid an unbounded queue when AWS is slow. Preserve the normal fallback path.
     if not _slots.acquire(timeout=0.25):
+        log.warning("AWS %s.%s capacity exhausted", service, operation)
         raise ServiceUnavailable(service)
     try:
         return _request(service, operation, **params)
@@ -48,11 +52,18 @@ def _request(service, operation, **params):
     try:
         return getattr(client(service), operation)(**params)
     except ClientError as exc:
-        if exc.response["Error"]["Code"] in {
+        code = exc.response.get("Error", {}).get("Code")
+        if not isinstance(code, str) or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9.]{0,79}", code
+        ):
+            code = "Unknown"
+        log.warning("AWS %s.%s failed code=%s", service, operation, code)
+        if code in {
             "ThrottlingException",
             "ServiceUnavailableException",
         }:
             raise ServiceUnavailable(service) from None
         raise OSError(service) from None
-    except BotoCoreError:
+    except BotoCoreError as exc:
+        log.warning("AWS %s.%s failed sdk=%s", service, operation, type(exc).__name__)
         raise OSError(service) from None

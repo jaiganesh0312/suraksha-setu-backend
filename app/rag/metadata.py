@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .chunk import PolicyChunk
+from .revisions import fingerprint, manifest
 
 
 class Source(BaseModel):
@@ -75,21 +76,19 @@ class Source(BaseModel):
         return values
 
 
-def manifest(path):
-    return path.with_suffix(path.suffix + ".json")
-
-
 @lru_cache(maxsize=128)
 def _read(path, signature):
-    return Source.model_validate_json(path.read_bytes())
+    source = Source.model_validate_json(path.read_bytes())
+    if fingerprint(path) != signature:
+        raise OSError("Manifest changed during parsing")
+    return source
 
 
 def descriptor(path):
     sidecar = manifest(path)
     if not sidecar.is_file():
         return None
-    stat = sidecar.stat()
-    return _read(sidecar, (stat.st_mtime_ns, stat.st_size, stat.st_ino))
+    return _read(sidecar, fingerprint(sidecar))
 
 
 def parse(source, path, raw):

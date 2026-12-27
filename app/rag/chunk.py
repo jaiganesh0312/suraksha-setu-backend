@@ -6,6 +6,7 @@ from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
+from .revisions import check, revision
 from .split import SplitConfig
 
 DEFAULT_CONFIG = SplitConfig()
@@ -205,19 +206,22 @@ def load_chunks(
     paths = sorted(directory.glob("*.md"))
     if not paths:
         raise ValueError(f"No policy files in {directory}")
-    signature = tuple((p, p.stat().st_mtime_ns) for p in paths)
+    signature = tuple((p, revision(p)) for p in paths)
     return list(_snapshot(signature, config, split_exclusions))
 
 
 @lru_cache(maxsize=8)
 def _snapshot(signature, config, split_exclusions):
-    return [
+    chunks = [
         chunk
         for path, _ in signature
         for chunk in chunk_policy(
             path, config=config, split_exclusions=split_exclusions
         )
     ]
+    for path, expected in signature:
+        check(path, expected)
+    return chunks
 
 
 if __name__ == "__main__":

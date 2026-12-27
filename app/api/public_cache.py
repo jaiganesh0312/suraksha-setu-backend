@@ -3,7 +3,6 @@
 import json
 import logging
 from collections import OrderedDict
-from functools import lru_cache
 from hashlib import sha256
 from threading import Lock
 from time import monotonic
@@ -16,12 +15,12 @@ from redis.exceptions import RedisError
 from redis.retry import Retry
 
 from app.rag.chunk import METADATA, POLICIES
-from app.rag.metadata import manifest
+from app.rag.revisions import revision
 from app.rag.settings import settings as retrieval
 
 log = logging.getLogger(__name__)
 TTL = 300
-PREFIX = "suraksha:public:v2:"
+PREFIX = "suraksha:public:v3:"
 
 
 class CacheSettings(BaseSettings):
@@ -30,18 +29,6 @@ class CacheSettings(BaseSettings):
     )
     redis_url: SecretStr | None = None
     cache_namespace: str = "default"
-
-
-@lru_cache(maxsize=64)
-def file_digest(path, stamp):
-    return sha256(path.read_bytes()).hexdigest()
-
-
-def fingerprint(path):
-    stat = path.stat()
-    return path.name, file_digest(
-        path, (stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-    )
 
 
 def eligible(result):
@@ -75,12 +62,7 @@ class PublicCache:
         )
 
     def key(self, text, mode, paths=()):
-        files = [
-            fingerprint(file)
-            for path in sorted(paths or POLICIES.glob("*.md"))
-            for file in (path, manifest(path))
-            if file.is_file()
-        ]
+        files = [revision(path) for path in sorted(paths or POLICIES.glob("*.md"))]
         payload = json.dumps(
             [
                 self.namespace,
