@@ -1,0 +1,16 @@
+{
+ "health":[
+ ["Optima Secure: Who has to sign the daily records for home health care?",{"OPT/B-1.2":""}],
+ ["Optima Secure: For domiciliary hospitalization, must the doctor put it in writing?",{"OPT/B-1.3":""}],
+ ["Optima Secure: Where do I find my AYUSH treatment limit?",{"OPT/B-1.4":""}],
+ ["Optima Secure: Does pre-hospitalization cover depend on the admission claim being accepted?",{"OPT/B-1.5":""}],
+ ["Optima Secure: Can my schedule change the post-hospitalization time window?",{"OPT/B-1.6":""}],
+ ["Optima Secure: Are the organ donor's follow-up bills included after surgery?",{"OPT/B-1.7":""}],
+ ["Optima Secure: Does an emergency air ambulance need written advice from a doctor?",{"OPT/B-2.1":""}],
+ ["Optima Secure: How long must I stay in a shared room to get daily cash?",{"OPT/B-2.2":""}]],
+ "rider":[
+ ["Hospital Daily Cash Rider: How many days of inpatient benefit can I get in a year?",{"HDC/B":""}],
+ ["Hospital Daily Cash Rider: Do renewals get another free look period?",{"HDC/D.I.B":""}],
+ ["Hospital Daily Cash Rider: Will my individual claims history cause a loading at renewal?",{"HDC/D.I.C":""}],
+ ["Hospital Daily Cash Rider: Can unpaid premium instalments be deducted from the claim amount?",{"HDC/D.I.D":""}]]
+}

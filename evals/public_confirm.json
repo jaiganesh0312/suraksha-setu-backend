@@ -1,0 +1,14 @@
+{
+ "health":[
+ ["Optima Secure: Do home health care records have to be kept each day?",{"OPT/B-1.2":""}],
+ ["Optima Secure: Is a shortage of hospital rooms a reason for domiciliary hospitalization?",{"OPT/B-1.3":""}],
+ ["Optima Secure: Can an unrelated bill qualify under pre-hospitalization expenses?",{"OPT/B-1.5":""}],
+ ["Optima Secure: Is the post-hospitalization clock measured from discharge or admission?",{"OPT/B-1.6":""}],
+ ["Optima Secure: For organ donor expenses, must the recipient be insured?",{"OPT/B-1.7":""}],
+ ["Optima Secure: Must an air ambulance operator be registered in India?",{"OPT/B-2.1":""}],
+ ["Optima Secure: Is a network hospital required for shared room daily cash?",{"OPT/B-2.2":""}]],
+ "rider":[
+ ["Hospital Daily Cash Rider: Does the ICU rate run for a full year or is there a cap?",{"HDC/B":""}],
+ ["Hospital Daily Cash Rider: Can I use free look when porting from a different insurer?",{"HDC/D.I.B":""}],
+ ["Hospital Daily Cash Rider: Can the renewal premium be paid ahead of time?",{"HDC/D.I.C":""}]]
+}

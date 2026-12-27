@@ -1,0 +1,14 @@
+{
+ "health":[
+ ["Optima Secure: Is prior authorization needed for home health care?",{"OPT/B-1.2":""}],
+ ["Optima Secure: Can domiciliary hospitalization apply if a patient can't be moved?",{"OPT/B-1.3":""}],
+ ["Optima Secure: Does AYUSH include inpatient Siddha care?",{"OPT/B-1.4":""}],
+ ["Optima Secure: Is preservation of a donated organ part of organ donor expenses?",{"OPT/B-1.7":""}],
+ ["Optima Secure: Can I use the air ambulance benefit when the treatment is available locally?",{"OPT/B-2.1":""}],
+ ["Optima Secure: Does daily cash in a shared room reduce my sum insured balance?",{"OPT/B-2.2":""}]],
+ "rider":[
+ ["Hospital Daily Cash Rider: Can I get the inpatient benefit during an AYUSH hospital stay?",{"HDC/B":""}],
+ ["Hospital Daily Cash Rider: Is a stamp duty deduction allowed when I return the policy during free look?",{"HDC/D.I.B":""}],
+ ["Hospital Daily Cash Rider: If I ask for higher cover at renewal, can they underwrite the increase?",{"HDC/D.I.C":""}],
+ ["Hospital Daily Cash Rider: Is cover active throughout the monthly premium grace period?",{"HDC/D.I.D":""}]]
+}

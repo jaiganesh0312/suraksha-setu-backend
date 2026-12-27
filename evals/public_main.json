@@ -1,0 +1,18 @@
+{
+ "health":[
+ ["Optima Secure: Can I pay for home health care myself and get reimbursed later?",{"OPT/B-1.2":""}],
+ ["Optima Secure: What if the hospital has no beds and the doctor treats me at home?",{"OPT/B-1.3":""}],
+ ["Optima Secure: Does AYUSH treatment include a stay at a homeopathy hospital?",{"OPT/B-1.4":""}],
+ ["Optima Secure: How far back before admission can I submit related test bills?",{"OPT/B-1.5":""}],
+ ["Optima Secure: For how long after discharge can I claim follow-up expenses?",{"OPT/B-1.6":""}],
+ ["Optima Secure: Does the organ donor cover pay to transport the organ?",{"OPT/B-1.7":""}],
+ ["Optima Secure: Can an air ambulance fly me home after treatment?",{"OPT/B-2.1":""}],
+ ["Optima Secure: Do ICU hours count towards daily cash for a shared room?",{"OPT/B-2.2":""}]],
+ "rider":[
+ ["Hospital Daily Cash Rider: Is the ICU payment on top of the normal daily amount?",{"HDC/B":""}],
+ ["Hospital Daily Cash Rider: Do the base plan exclusions still apply?",{"HDC/C":""}],
+ ["Hospital Daily Cash Rider: When does the free look period start?",{"HDC/D.I.B":""}],
+ ["Hospital Daily Cash Rider: Can they refuse renewal just because I claimed last year?",{"HDC/D.I.C":""}],
+ ["Hospital Daily Cash Rider: Is there a grace period if I miss a monthly instalment?",{"HDC/D.I.D":""}]],
+ "contrast":[["Compare Optima Secure shared room daily cash and Hospital Daily Cash Rider benefits for an ICU stay.",{"OPT/B-2.2":"","HDC/B":""}]]
+}

@@ -336,7 +336,8 @@ _PUBLIC_TERMS = re.compile(
     r"|do i have (?:an? |the )?instalments? options?"
     rf"|(?:is there|are there|do you (?:have|offer)|does (?:it|the plan) (?:support|offer|allow|have)) (?:an? |the )?{_OPTIONS}(?: premium)?(?: payments?| options?| plans?)?"
     r"|(?:what|which) (?:are (?:the |my )?)?(?:premium )?(?:payment|instalment) (?:options|frequencies)(?: are available)?"
-    r"|(?:what happens if i miss|is there a grace period for|what is the grace period for) (?:an? |my )?(?:missed )?(?:monthly |quarterly |half[- ]yearly |annual )?(?:premium payment|payment|instalment)s?"
+    r"|(?:what happens if i miss|is there a grace period if i miss|is there a grace period for|what is the grace period for) (?:an? |my )?(?:missed )?(?:monthly |quarterly |half[- ]yearly |annual )?(?:premium payment|payment|instalment)s?"
+    r"|can (?:unpaid|pending|outstanding) (?:premium )?instalments be deducted from (?:a|the) claim(?: amount)?"
     r"|(?:what is|what's) the grace period"
     r"|(?:can|when can) i change (?:the |my )?(?:premium )?payment frequency"
     r"|(?:are there|is there) (?:any |an? )?(?:additional |extra )?(?:fees?|charges?) for (?:paying in instalments|instalments|monthly payments|quarterly payments|half[- ]yearly payments)"
@@ -345,6 +346,14 @@ _PUBLIC_TERMS = re.compile(
 
 def public_terms(text):
     q = normalized(text)
+    # Only a complete catalog label may precede a public payment question.
+    if ":" in q and PRIVATE.search(q):
+        from app.rag import documents
+
+        prefix, _, body = q.partition(":")
+        matches = documents.identify(prefix)
+        if len(matches) == 1 and not matches[0][1].strip():
+            q = body.strip()
     if q.startswith("compare ") and "grace period" in q:
         from app.rag import documents
 
@@ -365,4 +374,4 @@ def public_terms(text):
     )
     q = q.replace("pay for the plan ", "pay ")
     q = re.sub(r" (?:on|in|for|under|with) the plan$", "", q)
-    return bool(_PUBLIC_TERMS.fullmatch(q))
+    return bool(_PUBLIC_TERMS.fullmatch(q.removeprefix(":").strip()))

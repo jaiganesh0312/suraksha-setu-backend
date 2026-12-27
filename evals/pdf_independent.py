@@ -149,5 +149,11 @@ if __name__ == "__main__":
         suite.add_argument(
             f"--{name}", action="store_const", dest="suite", const=f"pdf_{name}.json"
         )
+    suite.add_argument("--public", choices=("main", "extended", "holdout", "confirm"))
     args = parser.parse_args()
+    if args.public:
+        from evals.public_wordings import check_catalog
+
+        check_catalog(documents.catalog())
+        args.suite = f"public_{args.public}.json"
     run(args.live, CASES.with_name(args.suite) if args.suite else CASES)

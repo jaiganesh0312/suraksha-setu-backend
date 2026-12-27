@@ -2,6 +2,7 @@
 
 import argparse
 import logging
+from pathlib import Path
 
 import psycopg
 from psycopg_pool import PoolTimeout, TooManyRequests
@@ -129,12 +130,19 @@ def main():
         action="store_true",
         help="Import complete cached vectors into PostgreSQL",
     )
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=embed.CACHE,
+        help="Separate vector cache for an isolated document catalog",
+    )
     args = parser.parse_args()
+    cache = args.cache_dir.resolve()
     chunks = list(clauses())
     if not args.import_cache:
-        embed.build(chunks, limit=args.max_calls)
+        embed.build(chunks, directory=cache, limit=args.max_calls)
         return
-    rows = policies.cached_rows(chunks)
+    rows = policies.cached_rows(chunks, cache / "vectors.sqlite3")
     with policies.connect() as conn, conn.transaction():
         policies.load_snapshot(conn, rows)
         for scope in {(c.plan_id, c.version) for c in chunks}:

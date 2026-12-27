@@ -339,6 +339,14 @@ def handle_chat(body, request, credentials, response, backend):
             flags=re.IGNORECASE,
         )
         pdf_matches = documents.identify(text)
+    if pdf_matches and document_rules.public_renewal_terms(pdf_matches[0][1]):
+        text = re.sub(
+            r"\b(?:my|our) (?:individual )?claims? (?:history|experience)\b",
+            "individual claims experience",
+            text,
+            flags=re.IGNORECASE,
+        )
+        pdf_matches = documents.identify(text)
     if pdf_matches and document_rules.public_coordination(pdf_matches[0][1]):
         text = re.sub(
             r"\banother policy\b", "a second policy", text, flags=re.IGNORECASE

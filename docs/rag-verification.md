@@ -455,3 +455,62 @@ The score checks source version, exact excerpts, plan scope and required
 evidence in the answer. It cannot establish complete reasoning, performance
 on unreviewed insurer documents or accuracy on real customer traffic.
 The fixtures and questions are now public regression material.
+
+## Public insurer wording benchmark
+
+This isolated evaluation used eight complete provisions from HDFC ERGO's
+[my: Optima Secure](https://customer-portal-assets.hdfcergo.com/documents/PolicyWordings_myOptimaSecure-318158523271.pdf#page=12)
+(pages 12–13 and 16) and five from its
+[Hospital Daily Cash Rider](https://customer-portal-assets.hdfcergo.com/documents/hospital-daily-cash-pw-394399241366.pdf#page=5)
+(pages 5–7). The benchmark treats the wordings as independent documents.
+It makes no assumption that these products can be bought together.
+
+The PDFs, transcripts and embeddings stay outside the repository. The
+extractor pins the PDF and extracted text hashes, reads reviewed Poppler
+line spans and retains cross-page clauses without running headers. The UIN
+identifies the wording version. Section IDs in the test cases identify a
+single complete clause each. Empty match strings mean the entire cited
+excerpt must still appear verbatim in the answer. The scorer checks plan,
+version, section and source text and separately reports additional citations.
+It measures evidence selection, not the correctness of claim decisions.
+
+| Set | First offline | First AWS-enabled | Follow-up |
+| --- | ---: | ---: | --- |
+| main | 9/14 | 7/14 | Full rerun 14/14 in both modes, 13 Converse calls and one comparison |
+| extended | 11/12 | 11/12 | Renewal pricing case passed a targeted live rerun |
+| holdout | 9/10 | 9/10 | Different offline and live misses, both passed targeted live reruns |
+| confirm | 10/10 | 10/10 | Fresh after fixes, ten Comprehend, Titan and Converse calls each |
+
+The extension informed payment routing and counts as development data.
+The first holdout exposed numbered heading mismatches offline and an
+overly strict balance check on a named benefit live. The final offline
+run passed all 36 earlier cases plus the ten new ones. The three targeted
+live reruns and the final fresh set had no extra citations or fallbacks.
+Only one insurer and a reviewed subset of two wordings were exercised.
+All customer questions were authored for testing. Results do not establish
+performance on full contracts, real traffic or new document layouts.
+
+### Reproduction
+
+Save the linked PDFs as `health.pdf` and `cash.pdf` in a fresh scratch
+directory. Use a disposable seeded PostgreSQL database with pgvector,
+the standard application schema and isolated Redis. Set `work` to the
+absolute scratch path. The following prepares the catalog once. Embedding
+can incur up to 13 paid calls.
+
+```bash
+uv run python -m evals.public_wordings "$work"
+export POLICY_PDF_DIR="$work/catalog"
+export POLICY_HNSW=1
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --max-calls 13
+```
+
+For each suite (main, extended, holdout, confirm), use a separate test
+database to isolate guest quotas. The live command incurs AWS charges.
+Check the category counts, paths and AWS operations in the output.
+
+```bash
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --import-cache
+uv run python -m evals.pdf_independent --public confirm
+uv run python -m evals.pdf_independent --public confirm --live
+```

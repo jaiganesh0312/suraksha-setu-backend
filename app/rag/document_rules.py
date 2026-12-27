@@ -48,6 +48,19 @@ def public_claim_free(question):
     )
 
 
+def public_renewal_terms(question):
+    """Only general pricing effects, never a request for stored claim history."""
+    return bool(
+        re.fullmatch(
+            r"[ :]*(?:will|can|does) (?:my|our) (?:individual )?claims? (?:history|experience) "
+            r"(?:(?:cause|trigger) (?:a )?(?:premium )?loading (?:at|on) renewal|"
+            r"(?:affect|increase) (?:the |my )?renewal premium)[?.! ]*",
+            question,
+            re.IGNORECASE,
+        )
+    )
+
+
 def public_coordination(question):
     """Disambiguate a generic second policy without allowing account requests."""
     return (
@@ -149,7 +162,9 @@ def requested(question, index):
     for c in index.chunks:
         if " | " in c.text or definition(c) or not c.applicable(question):
             continue
-        heading = frozenset(terms(c.heading))
+        # A printed outline number is a reference, not part of the benefit name.
+        title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s+", "", c.heading)
+        heading = frozenset(terms(title))
         if not heading:
             continue
         # Enumerated exceptions can be named in the question without their heading.
