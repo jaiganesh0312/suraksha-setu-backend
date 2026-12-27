@@ -255,6 +255,55 @@ def regional_hits(question, hits):
     return list(dict.fromkeys(domestic.get(foreign.get(c), c) for c in hits))
 
 
+def ordered_rows(question, hits):
+    """Break ties between table rows using contiguous subject words."""
+    if not hits or not hits[0].row_subject:
+        return hits
+    from difflib import SequenceMatcher
+
+    words = heading_phrase(question).split()
+
+    def overlap(c):
+        subject = heading_phrase(c.row_subject).split()
+        return (
+            SequenceMatcher(None, words, subject, autojunk=False)
+            .find_longest_match()
+            .size
+        )
+
+    # A subject can occur in several tables with different units (e.g.
+    # a benefit duration and its filing deadline). Never suppress another
+    # table or move its rows on the strength of a subject match.
+    first = hits[0]
+    table, _, ordinal = first.section.rpartition("-r")
+    if not table or not ordinal.isdecimal():
+        return hits
+    rows = [
+        c
+        for c in hits
+        if c.row_subject
+        and (c.plan_id, c.version, c.source)
+        == (first.plan_id, first.version, first.source)
+        and c.section.rpartition("-r")[0] == table
+    ]
+    # Repeated plan headings make neighbouring benefits look relevant.
+    # Keep prose conditions and all explicitly named rows for comparisons.
+    exact = [
+        c
+        for c in rows
+        if len(heading_phrase(c.row_subject).split()) >= 2
+        and heading_phrase(c.row_subject) in heading_phrase(question)
+    ]
+    if len(exact) == 1 and not re.search(
+        r"\b(and|or|compare|versus|vs|other)\b", question, re.IGNORECASE
+    ):
+        return [exact[0], *(c for c in hits if c not in rows)]
+    best = max(rows, key=overlap)
+    if overlap(best) >= 3 and overlap(best) > overlap(hits[0]):
+        return [best, *(c for c in hits if c != best)]
+    return hits
+
+
 def complete(question, index, hits):
     """Keep exact table constraints. For prose, put each requested rule first."""
     if not any(ch.isdigit() for ch in question):
@@ -273,7 +322,7 @@ def complete(question, index, hits):
                 for c in index.chunks
             ):
                 hits = entries
-    hits = regional_hits(question, hits)
+    hits = ordered_rows(question, regional_hits(question, hits))
     schedule = hits and hits[0].text.startswith("Item |")
     rules = requested(question, index)
     hits = focus_exclusions(question, rules, hits)

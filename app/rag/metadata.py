@@ -16,6 +16,7 @@ class Source(BaseModel):
     plan_name: str = Field(min_length=2, max_length=100)
     version: str = Field(pattern=r"^[\w.-]{1,32}$")
     layout: Literal["columns", "flow", "reading_order"] = "columns"
+    row_subjects: dict[str, str] = Field(default_factory=dict)
     row_label_column: str | None = Field(default=None, min_length=1)
     wrap_last_column: bool = False
     table_headers: list[list[str]] = Field(default_factory=list)
@@ -116,6 +117,7 @@ def parse(source, path, raw):
                     if columns and columns[0] == source.row_label_column
                     else ""
                 ),
+                row_subject=source.row_subjects.get(section, ""),
                 topic_override=source.topics.get(section),
                 variants=tuple(source.variants.get(section, ())),
                 search_phrases=tuple(source.search_phrases.get(section, ())),
@@ -181,7 +183,8 @@ def parse(source, path, raw):
                 body.append(line)
     yield from emit()
     if (
-        source.variants.keys() - counts.keys()
+        source.row_subjects.keys() - counts.keys()
+        or source.variants.keys() - counts.keys()
         or source.search_phrases.keys() - counts.keys()
         or source.topics.keys() - counts.keys()
         or source.related.keys() - set(source.topics.values())

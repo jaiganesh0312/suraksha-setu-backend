@@ -38,13 +38,43 @@ def main():
         action="store_true",
         help="Write a new adjacent descriptor after validation",
     )
+    parser.add_argument(
+        "--auto",
+        type=Path,
+        metavar="NEW_DIRECTORY",
+        help="Stage a public PDF as searchable text, descriptor and page audit",
+    )
+    parser.add_argument("--name", help="Preferred public title for --auto")
     args = parser.parse_args()
     if args.schema:
         print(json.dumps(Source.model_json_schema(), indent=2))
         return
-    if not args.file or args.file.suffix.lower() not in {".pdf", ".md", ".txt"}:
+    if not args.file or (
+        args.file.suffix.lower() not in {".pdf", ".md", ".txt"}
+        and not (args.auto and args.file.is_dir())
+    ):
         parser.error("Supply a PDF, Markdown or plain-text wording")
     path = args.file.resolve(strict=True)
+    if args.auto:
+        if (
+            args.register
+            or (not path.is_dir() and path.suffix.lower() != ".pdf")
+            or (args.name and args.metadata)
+        ):
+            parser.error(
+                "--auto requires a PDF and either --name or --metadata at most, without registration"
+            )
+        from app.rag.automatic import stage
+
+        source = (
+            Source.model_validate_json(args.metadata.read_bytes())
+            if args.metadata
+            else None
+        )
+        print(json.dumps(stage(path, args.auto, args.name, source), indent=2))
+        return
+    if args.name:
+        parser.error("--name requires --auto")
     source = (
         Source.model_validate_json(args.metadata.read_bytes())
         if args.metadata

@@ -1,0 +1,15 @@
+{
+ "scans":[
+ ["Auto Secure: How much compensation for loss of one limb?",{"IRDAN108RP0087V01201819/p2-t1-r3":"50%"}],
+ ["Auto Secure: What percentage is paid for permanent total disablement?",{"IRDAN108RP0087V01201819/p2-t1-r4":"100%"}],
+ ["Auto Secure: What happens to the policy on death of the sole insured?",{"IRDAN108RP0087V01201819/p5":"lapse immediately"}],
+ ["Optima Secure: How much time do new customers have for a free look?",{"HDFHLIP26058V082526/p37":"thirty days"}]],
+ "tables":[
+ ["Optima Secure plan chart: What is the room rent limit for Optima Lite?",{"HDFHLIP26058V082526/p61-t1-r4":"Optima Lite: Upto 1%"}],
+ ["Optima Secure plan chart: Is the Protect Benefit optional for Optima Select?",{"HDFHLIP26058V082526/p65-t1-r1":"Optima Select: Optional"}],
+ ["Optima Secure: What is the reimbursement time limit for post-hospitalization expenses?",{"HDFHLIP26058V082526/p50-t1-r2":"Within 15 days"}],
+ ["Optima Secure plan chart: How many pre-hospitalization days does Optima Lite offer?",{"HDFHLIP26058V082526/p63-t1-r2":"Optima Lite: 30 days"}]],
+ "native":[
+ ["Auto Secure: Is cancellation by the insurer permitted for established fraud?",{"IRDAN108RP0087V01201819/p4":"established fraud"}],
+ ["Optima Secure: When does a change of nomination take effect?",{"HDFHLIP26058V082526/p41":"endorsement"}]]
+}

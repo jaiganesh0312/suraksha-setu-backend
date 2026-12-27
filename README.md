@@ -102,8 +102,35 @@ Omit `headings` to detect numbered headings, Markdown headings or page citations
 Choose `columns`, `flow` or `reading_order` for Poppler extraction. Configure
 `skip_pages` (one-based), `ignore_lines` and `table_headers` for other layouts.
 For example, `"table_headers": [["Area", "Limit"]]` recognizes rows separated by
-pipes or at least two spaces. Check multi-line cells manually. Image-only PDFs
-need an independently reviewed OCR transcript. Use only public wording as input.
+pipes or at least two spaces. Check multi-line cells manually. Use only public wording as input.
+
+### Automatic PDF staging
+
+Install Poppler (`pdftotext`) and Tesseract with English language data on
+the host. The optional onboarding group adds PDF extraction and rendering.
+Supply one PDF or a flat directory of public PDFs and a new output path.
+
+```sh
+uv run --group onboarding python -m app.rag.onboard policies/ --auto staged/
+uv run --group onboarding python -m app.rag.onboard policy.pdf --auto single/ --name "Example Cover"
+```
+
+The command works locally and leaves the live database untouched. Directory
+mode infers each product title and uses the UIN as both identifier and edition.
+For an ambiguous title use `--name` on a single PDF. For missing or conflicting
+UINs use a reviewed identity descriptor with `--metadata` instead. Use the
+manual workflow for custom headings or page exclusions.
+
+Inspect `audit.json`, especially pages with `review` set, against the PDFs.
+Check OCR digits, table headers, continued clauses and personal information
+before indexing. OCR is English only. Straight ruled grids and regular
+digital tables have structured support. Skew, broken rules, complex merged
+body cells and borderless layouts can require correction. Unsupported
+digital layouts may be retained as plain text. A staging error leaves no
+partial catalog. Point `POLICY_PDF_DIR` at the reviewed staging directory
+for a separate evaluation or copy the reviewed transcript and its adjacent
+descriptor together into your catalog. Check for duplicate aliases first.
+See [validation and limitations](docs/rag-verification.md#automatic-pdf-staging).
 
 ### Runtime limits and verification
 

@@ -1,0 +1,11 @@
+{
+ "scans":[
+ ["Auto Secure: Is interest payable if a claim is not settled on time?",{"IRDAN108RP0087V01201819/p5":"2% above the bank"}],
+ ["Auto Secure: How much compensation for loss of one limb or sight of one eye?",{"IRDAN108RP0087V01201819/p2-t1-r3":"50%"}]],
+ "tables":[
+ ["Optima Secure: What is the prescribed reimbursement time limit for day care treatment?",{"HDFHLIP26058V082526/p50-t1-r1":"Within 30 days"}],
+ ["Optima Secure plan chart: Is Home Healthcare restricted to India for Optima Secure Global Plus?",{"HDFHLIP26058V082526/p62-t1-r5":"Optima Secure Global Plus: Covered upto sum insured (India only)"}]],
+ "native":[
+ ["Auto Secure: What is the contribution rule when the same liability has other insurance?",{"IRDAN108RP0087V01201819/p4":"ratable proportion"}],
+ ["Optima Secure: How much advance notice is needed for planned hospitalization?",{"HDFHLIP26058V082526/p49":"48 hours"}]]
+}

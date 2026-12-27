@@ -585,3 +585,73 @@ uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --import-cache
 uv run python -m evals.pdf_independent --contracts variants
 uv run python -m evals.pdf_independent --contracts variants --live
 ```
+
+## Automatic PDF staging
+
+The mixed-page benchmark uses the same two pinned public editions as the
+full-contract benchmark. It renders three original pages at 300 dpi and
+replaces them with image-only pages. The OCR engine gets no text layer on
+those pages. These are clean raster simulations. No historical photocopies,
+handwriting or camera captures were evaluated.
+
+| Document | Pages | Image-only pages | Structured rows | Indexed passages |
+| --- | ---: | --- | ---: | ---: |
+| [HDFC ERGO Optima Secure](https://customer-portal-assets.hdfcergo.com/documents/PolicyWordings_myOptimaSecure-318158523271.pdf) | 69 | 37 | 41 | 110 |
+| [Tata AIG Auto Secure](https://www.tataaig.com/s3/Auto_Secure_Compulsory_Personal_Accident_Owner_Driver_Base_Policy_Wording_2e4af18337.pdf) | 11 | 2, 5 | 21 | 32 |
+
+The directory CLI inferred both identities. For repeatable customer prompts
+the live benchmark used short public titles. No manual line boundaries,
+question aliases or section maps were supplied. The generated transcripts
+and descriptors matched on repeat extraction. Page locators identify prose,
+and p63-t1-r2 identifies the second data row of the first accepted table on
+page 63. Headings and table column labels are retained with the values.
+
+Local OCR recovered all four percentages on the scanned injury table.
+The digital plan chart retained the separate columns for the two global
+plans and the Lite variant. The importer flagged 23 pages for review,
+including the three OCR pages. Some grids were lists without a header.
+The final extractor requires a bold native header and consistent body
+geometry before converting a grid. Unresolved content remains page text.
+The audit is a review aid. It cannot certify all cell values or the
+association of conditions across pages.
+
+### Customer queries
+
+The first offline main run scored 9/10. Matching consecutive subject words
+separated the one-limb and two-limb rows. The main live run passed 10/10
+with extra in-plan citations. A subsequent filter reduced unrelated rows
+but regressed to 9/10 on a repeated live run by confusing a filing deadline
+with a benefit period. Restricting the filter to one source table restored
+both affected queries on a targeted live recheck.
+
+The first holdout passed 8/8 offline and live. After the final fix a second
+fresh set passed 6/6 offline and live. All 14 holdout responses used
+Comprehend, Titan and Converse, without extra citations or provider fallback.
+The final offline rerun passed all 24. Each score requires the full
+versioned source excerpt and an expected text anchor. The score does not
+measure answer brevity or the accuracy of every cell in the contract.
+
+### Reproduce the evaluation
+
+Save the original PDFs as `auto.pdf` and `health.pdf` under a fresh absolute
+`work` directory. Use the prerequisites in the README. The input builder
+uses only the prior source hashes, titles, UINs and page counts. It ignores
+the reviewed clause boundaries. The application needs a seeded isolated
+PostgreSQL test database with pgvector and isolated Redis. The embedding
+and live steps incur AWS charges.
+
+```sh
+uv run --group onboarding python -m evals.automatic_inputs "$work"
+export POLICY_PDF_DIR="$work/mixed/catalog"
+export POLICY_HNSW=1
+# Review the generated transcripts and page reports before hosted calls.
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --max-calls 142 --interval 1
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --import-cache
+uv run python -m evals.pdf_independent --automatic main
+uv run python -m evals.pdf_independent --automatic main --live
+```
+
+Repeat the import and evaluation with separate guest quotas for holdout
+and confirm. The 142-vector budget is for a clean run on the final catalog.
+Development also embedded superseded passages. Counts may vary with OCR,
+Poppler and rendering versions.

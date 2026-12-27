@@ -34,6 +34,7 @@ class PolicyChunk:
 
     topic_override: str | None = field(default=None, compare=False)
     links: tuple[str, ...] = field(default=(), compare=False)
+    row_subject: str = field(default="", compare=False)
     row_label: str = field(default="", compare=False)
     variants: tuple[str, ...] = field(default=(), compare=False)
     search_phrases: tuple[str, ...] = field(default=(), compare=False)

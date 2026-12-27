@@ -1,0 +1,13 @@
+{
+ "scans":[
+ ["Auto Secure: What percentage applies to loss of two limbs?",{"IRDAN108RP0087V01201819/p2-t1-r2":"100%"}],
+ ["Auto Secure: Is an unsigned renewal receipt valid?",{"IRDAN108RP0087V01201819/p5":"authorized official"}],
+ ["Optima Secure: Does the free look period also apply to renewals?",{"HDFHLIP26058V082526/p37":"renewals"}]],
+ "tables":[
+ ["Optima Secure plan chart: How long is post-hospitalization cover on Optima Lite?",{"HDFHLIP26058V082526/p63-t1-r3":"Optima Lite: 60 days"}],
+ ["Optima Secure plan chart: Does Optima Select pay daily cash for choosing shared accommodation?",{"HDFHLIP26058V082526/p64-t1-r3":"Optima Select: Not Covered"}],
+ ["Optima Secure plan chart: Is E-Opinion for critical illness included on Optima Select?",{"HDFHLIP26058V082526/p66-t1-r3":"Optima Select: Not Covered"}]],
+ "native":[
+ ["Auto Secure: Is the personal accident cover transferred on transfer of ownership?",{"IRDAN108RP0087V01201819/p4":"new"}],
+ ["Optima Secure: How far ahead of renewal should I apply for portability?",{"HDFHLIP26058V082526/p38":"60 days"}]]
+}

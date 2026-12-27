@@ -153,7 +153,10 @@ if __name__ == "__main__":
     suite.add_argument(
         "--contracts", choices=("main", "holdout", "boundary", "confirm", "variants")
     )
+    suite.add_argument("--automatic", choices=("main", "holdout", "confirm"))
     args = parser.parse_args()
+    if args.automatic:
+        args.suite = f"automatic_{args.automatic}.json"
     if args.contracts:
         from evals import full_contracts
 
