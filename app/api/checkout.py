@@ -56,7 +56,9 @@ def catalog(conn: DB):
     """Public per-payment prices, calculated by the same functions as checkout."""
     plans = []
     for plan_id, name, si, base, rules in conn.execute(
-        "SELECT id,name,si,base,rules FROM plans ORDER BY base,id"
+        "SELECT id,name,si,base,rules FROM plans "
+        "WHERE COALESCE((rules->>'hidden')::boolean, false) = false "
+        "ORDER BY base,id"
     ).fetchall():
         prices = {
             age: {
@@ -188,7 +190,9 @@ def snapshot(conn, customer, body, config):
         description = f"{name[0]} · Installment {number}"
     else:
         plan = conn.execute(
-            "SELECT base,rules,name FROM plans WHERE id=%s", (body.plan,)
+            "SELECT base,rules,name FROM plans WHERE id=%s "
+            "AND COALESCE((rules->>'hidden')::boolean, false) = false",
+            (body.plan,),
         ).fetchone()
         if not plan or not plan[1]["min_age"] <= body.age <= plan[1]["max_age"]:
             raise HTTPException(422, "Check your age and plan.")
