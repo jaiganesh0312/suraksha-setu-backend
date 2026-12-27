@@ -2,10 +2,11 @@
 
 import logging
 import math
+import re
 
 from app import aws
 
-from .hybrid import Evidence, support
+from .hybrid import Evidence, asks_definition, support
 
 log = logging.getLogger(__name__)
 WINDOW = 20
@@ -58,6 +59,32 @@ def order(region, question, candidates):
     return tuple(candidates[i] for i in indices)
 
 
+def prefer_rule(question, ranked):
+    """For coverage, promote a matching operative clause without losing the definition."""
+    if not ranked or not ranked[0].is_definition or asks_definition(question):
+        return ranked
+    first = ranked[0]
+
+    def title(chunk):
+        # Keep modifiers, numbers and negation. Only tolerate punctuation and plurals.
+        return tuple(
+            word.removesuffix("s")
+            for word in re.findall(r"\w+", chunk.heading.casefold())
+        )
+
+    subject = title(first)
+    for i, clause in enumerate(ranked[1:], 1):
+        if (
+            subject
+            and not clause.is_definition
+            and (clause.plan_id, clause.version, clause.source)
+            == (first.plan_id, first.version, first.source)
+            and title(clause) == subject
+        ):
+            return (clause, *ranked[:i], *ranked[i + 1 :])
+    return ranked
+
+
 def rerank(backend, question, groups, corpora, limit):
     """Use only after redaction. Never mix plans or accept model-authored text."""
     region = getattr(backend, "rerank_region", None)
@@ -75,7 +102,9 @@ def rerank(backend, question, groups, corpora, limit):
         for scope, candidates in original.items():
             if len(candidates) > 1:
                 with backend.trace.stage("rerank"):
-                    ranked[scope] = order(region, question, candidates)
+                    ranked[scope] = prefer_rule(
+                        question, order(region, question, candidates)
+                    )
     except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
         # Do not spend further calls or mix scoring methods across a comparison.
         log.warning("Reranker fallback (%s)", type(exc).__name__)

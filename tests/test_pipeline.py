@@ -49,3 +49,48 @@ def test_duplicate_scope_rejected():
     )
     with pytest.raises(ValueError, match="Mixed document"):
         pipeline.scoped([index, index])
+
+
+def test_selection_cutoff_does_not_change_direct_answers(monkeypatch):
+    from contextlib import nullcontext
+
+    from app.rag import hybrid
+    from app.rag.settings import settings
+
+    c = PolicyChunk("X", "Example", "2", "3.2", "Therapy", "Hospital costs", "x.pdf")
+    scope = ("X", "2")
+    monkeypatch.setattr(pipeline.policies, "connect", lambda: nullcontext(Mock()))
+    monkeypatch.setattr(pipeline, "ready", lambda *_: True)
+    monkeypatch.setattr(hybrid, "retrieve", lambda *a, **kw: {scope: [(c, 0.29)]})
+    monkeypatch.setattr(settings, "min_cosine", 0.34)
+    monkeypatch.setattr(settings, "selection_min_cosine", 0.25)
+    backend = Mock(pdf_vectors=True)
+    backend.redact.return_value = "recovery"
+    backend.embed_query.return_value = {
+        "embedding": [1.0] + [0.0] * 1023,
+        "inputTextTokenCount": 1,
+    }
+    sources = {scope: documents.Index([c])}
+    assert not pipeline.retrieve("recovery", sources, backend)[scope].ranked
+    assert pipeline.retrieve("recovery", sources, backend, for_selection=True)[
+        scope
+    ].ranked == (c,)
+
+
+def test_unchecked_selector_candidates_never_reach_local_answer(monkeypatch):
+    from app.api.chat import answer_indices
+    from app.llm.router import ModelError
+    from app.rag.hybrid import Evidence
+
+    c = PolicyChunk("X", "Demo", "2", "A", "Transport", "Taxi ride", "x.pdf")
+    backend = ChatService()
+    backend.document_selection = True
+    backend.redact = lambda text: text
+    backend.router = Mock()
+    backend.router.generate.side_effect = ModelError("unavailable")
+    retrieve = Mock(return_value={("X", "2"): Evidence((c,), ())})
+    monkeypatch.setattr(pipeline, "retrieve", retrieve)
+    q = "Can I get support for recovery?"
+    response = answer_indices(q, q, [documents.Index([c])], backend)
+    assert retrieve.call_args.kwargs["for_selection"]
+    assert response.status == "abstained" and not response.citations

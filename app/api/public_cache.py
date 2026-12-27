@@ -73,6 +73,7 @@ class PublicCache:
                 current.topics_revision,
                 [rev for _, rev in current.sources],
                 retrieval.min_cosine,
+                retrieval.selection_min_cosine,
                 retrieval.hnsw,
             ],
             sort_keys=True,

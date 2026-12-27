@@ -1056,7 +1056,9 @@ def answer_indices(text, masked, indices, backend, *, plans=None, compare_all=Fa
     try:
         if not sections:
             with backend.trace.stage("retrieval"):
-                groups = pipeline.retrieve(masked, sources, backend)
+                groups = pipeline.retrieve(
+                    masked, sources, backend, for_selection=select
+                )
             groups, required = pipeline.complete(masked, sources, groups)
             if backend.trace.pdf_fallback is True:
                 route = "fallback"
@@ -1065,6 +1067,9 @@ def answer_indices(text, masked, indices, backend, *, plans=None, compare_all=Fa
                 not g.ranked or document_rules.public_consent(masked, g.ranked)
                 for g in groups.values()
             ):
+                # Candidates admitted for the selector must never become direct answers.
+                if select:
+                    groups = None
                 select = False
         if select:
             question = backend.redact(masked)

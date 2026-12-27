@@ -436,7 +436,7 @@ to enable the cosine HNSW index and iterative filtered scans. The planner can ch
 a sequential or B-tree scan for small scopes. With this setting disabled the query
 materializes the filtered scope for exact ranking. `POLICY_MIN_COSINE` defaults to
 0.34. Recalibrate after changing the model or corpus. The Setu heading metadata is in
-`data/policy_topics.json`. Restart workers after changing metadata.
+`data/policy_topics.json`. New turns pick up metadata changes automatically.
 
 The search function accepts a query vector from the same model and requires plan ID and version. Self-matches check storage integrity only. Question-level recall requires independent query vectors.
 
@@ -676,3 +676,22 @@ same citation-ID selector as Markdown. The selector must cover every requested
 plan and version. Missing or invented IDs cause abstention. Exact table and
 numeric document lookups remain local. If a reranker call fails, all plans
 use the original hybrid order and no further reranking calls are made that turn.
+
+### Paired retrieval evaluation
+
+The [evaluation notes](evals/paired.md) describe the two question sets and
+the results. With the ten fictional PDFs available, replay the saved rankings
+offline with `uv run python -m evals.paired cases` and
+`uv run python -m evals.paired holdout`. Each replay checks source versions,
+sections and chunk IDs. To run a paid experiment against the imported pgvector
+snapshot, add `--live --region us-west-2` and set `POLICY_HNSW=1`. The region
+flag controls Amazon Rerank. Comprehend and Titan use the configured AWS region.
+Completed cases are checkpointed under `.diagnostics/paired/`. To resume,
+repeat the command with the same settings and source files.
+
+`POLICY_SELECTION_MIN_COSINE` defaults to 0.25 for document candidates that
+go through hosted evidence selection. Direct retrieval keeps
+`POLICY_MIN_COSINE` (default 0.34). Calibrate both settings for a new corpus.
+If the selector fails, local retrieval rebuilds the answer from local matches.
+For questions about coverage, a matching operative clause can move ahead of a
+glossary definition after reranking. Definition questions retain the model order.

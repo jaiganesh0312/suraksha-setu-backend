@@ -1,0 +1,110 @@
+AAR01
+3.8 Would harvesting a donated kidney leave the donor with hospital bills?
+5.17 Does a broken tooth from a bike crash count for dental cover?
+7.2 Who sends the authorisation request if I want the ward paid directly?
+8.6 How much warning must I give before dropping this insurance?
+6.2 Could upgrading to a suite shrink what you pay towards my surgeon?
+3.9 How long do I need to go without claiming to earn a screening?
+9.4 Does moving house need to be reported to the insurer?
+2.40 What does subrogation actually let the company do?
+4.1 Would an injury in my first week be caught by the initial wait?
+5.19 Can I recover the cost of a walking frame after discharge?
+GBH05
+3.1 What triggers the one-off critical illness payout on this cover?
+3.2 How much can be claimed for emergency transport by road?
+8.3 How long can a new buyer reconsider after receiving the contract?
+9.3 What becomes of the money paid out against fabricated invoices?
+7.6 If two insurers cover the same loss who gets to pick which pays first?
+4.4 Can waiting time already served with my old carrier be recognised?
+5.6 Is getting hurt while competing professionally an exclusion?
+2.32 What is portability supposed to transfer between insurers?
+8.7 At what point does the right to contest old claims fall away?
+9.11 How much lead time is promised if this product leaves the market?
+GRP09
+3.12 Is psychiatric admission paid under the inpatient benefit?
+5.18 Does this reimburse replacing prescription contact lenses?
+7.1 How soon must the insurer hear about an unplanned admission?
+8.2 What leeway do I have if I miss the premium due date?
+2.11 Can a legally adopted youngster meet the dependent child definition?
+6.4 Is there extra cost sharing for going from a cheaper zone to a pricier one?
+9.6 Can the policyholder designate somebody to receive the proceeds?
+3.5 Does an operation from the daycare list need an overnight stay?
+4.2 How long are complications of an existing condition subject to a wait?
+5.20 Does the contract exclude hospital care in another country?
+KUT02
+3.13 Is deep brain stimulation subject to a benefit ceiling?
+3.3 How far past discharge can related medical bills run?
+5.1 Would admission just to run diagnostic tests be excluded?
+7.5 When should I expect a decision once the last paper reaches you?
+8.4 Is renewal still possible when I am very old?
+9.10 Is a verbal agreement enough to amend the wording?
+6.1 At what age does the standard patient contribution kick in?
+2.10 What is meant by a deductible in plain terms?
+4.3 How long do listed procedures like cataract surgery have to wait?
+5.11 Are vitamin tonics bought without a prescription eligible?
+MAT04
+3.6 Is admitted Ayurvedic care limited to part of my cover?
+3.10 How much extra sum insured can a year without claims earn?
+7.3 What is the deadline for submitting bills after I leave hospital?
+5.14 Does the exclusion for infertility extend to assisted reproduction?
+8.5 How much notice comes before the insurer changes the price?
+9.5 May the company inspect health records connected with a claim?
+2.23 How does this wording define maternity expenses?
+6.3 Where do I find the per-eye caps for procedures?
+4.1 Does the first month restriction distinguish accidents from illness?
+3.7 Would treatment at home for asthma be paid as domiciliary care?
+MDH07
+3.11 If I use all my cover can the insurer replenish it?
+5.3 When is an operation for weight reduction excluded?
+7.2 What form starts a cashless request through an empanelled hospital?
+8.1 Do premiums have to be paid annually or can I split them?
+9.1 What am I obliged to disclose about material facts?
+2.37 What counts as reasonable and customary charges here?
+3.2 How far back can appointments before admission be reimbursed?
+6.2 If the room is too expensive are associated fees scaled back?
+4.4 Can switching plans shorten waits using previously completed time?
+5.13 Will a therapy lacking scientific backing be rejected as experimental?
+NAR08
+3.4 Is there a per-admission cap on a road ambulance ride?
+5.5 Is reconstructive work after an accident treated like elective cosmetic surgery?
+7.6 Can a second health policy meet the balance left by the first?
+8.6 How many days ahead should I write if I want to cancel?
+9.12 Which events automatically bring an individual's protection to an end?
+2.26 Does migration mean moving between products with the same insurer?
+3.8 Are the expenses of admitting an organ donor eligible?
+6.4 Does my share rise if I paid Zone B rates but use Zone A hospitals?
+4.2 When do direct consequences of a pre-existing illness become payable?
+5.12 Is there a minimum eyesight power for refractive correction?
+PRM10
+3.1 What daily room entitlement comes with inpatient cover?
+5.9 Are admissions for alcohol dependence specifically left out?
+7.1 When should you be told about a scheduled hospital stay?
+8.7 Does established fraud remain a ground to contest after the moratorium?
+9.4 Must I tell anyone if I change occupations?
+2.17 How many hours make an admission hospitalisation by definition?
+3.9 How frequently can I get the preventive health examination?
+6.1 What portion of a normal admissible claim stays with me?
+4.3 Is there a separate qualifying period for a cataract procedure?
+5.8 Is emergency stabilisation allowed at an expressly excluded hospital?
+SUP06
+3.5 Are short procedures in the day care annexure covered?
+5.16 Is there an exception to the intentional injury exclusion?
+7.3 How long do I get to file the post-discharge bills for reimbursement?
+8.3 Can a newly issued contract be sent back during a review window?
+9.9 Which law governs a disagreement about the policy?
+2.36 What does proportionate deduction mean in the definitions?
+3.13 Is robotic surgery capped as a modern treatment?
+6.3 Do procedure ceilings apply separately to each eye?
+4.4 Do years spent waiting under earlier insurance earn credit here?
+5.10 Would a stay at a nature cure establishment be excluded?
+VAR03
+3.7 Is there a ceiling on hospital-level treatment delivered at home?
+5.2 Does the exclusion include a stay solely for convalescence?
+7.5 How quickly must a complete claim be accepted or turned down?
+8.2 For how long can I catch up on a late instalment?
+9.11 What advance warning do members get if the plan is discontinued?
+2.43 What does the abbreviation TPA stand for in this wording?
+3.12 Are mental health admissions covered on inpatient terms?
+6.1 What percentage must an older member contribute on each accepted bill?
+4.2 How many months before an existing disease qualifies for benefits?
+5.15 Are injuries involving ionising radiation excluded?

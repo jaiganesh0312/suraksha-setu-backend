@@ -10,6 +10,7 @@ from app.llm.router import ModelError
 
 from . import document_rules, embed, rerank
 from .hybrid import Evidence, combine, search_scopes
+from .settings import settings
 
 
 def ready(conn, candidates):
@@ -56,7 +57,16 @@ def validate(groups, sources):
         raise ModelError("Policy index needs a refresh")
 
 
-def hybrid(backend, query, sources, *, lexical=None, limit=5, already_redacted=False):
+def hybrid(
+    backend,
+    query,
+    sources,
+    *,
+    lexical=None,
+    limit=5,
+    already_redacted=False,
+    for_selection=False,
+):
     """One vector per turn, with exact snapshot checks before inference."""
     corpora = {
         scope: [c for c in index.chunks if " | " not in c.text]
@@ -81,6 +91,9 @@ def hybrid(backend, query, sources, *, lexical=None, limit=5, already_redacted=F
             limit=rerank.window(backend, corpora, limit),
             corpora=corpora,
             lexical=lexical,
+            threshold=settings.selection_min_cosine
+            if for_selection
+            else settings.min_cosine,
         )
     return rerank.rerank(backend, redacted, groups, corpora, limit)
 
@@ -138,11 +151,17 @@ def complete(question, sources, groups):
     return prepared, tuple(dict.fromkeys(required))
 
 
-def retrieve(query, sources, backend):
+def retrieve(query, sources, backend, *, for_selection=False):
     groups = offline(query, sources)
     if getattr(backend, "pdf_vectors", False) is True and not exact_only(query, groups):
         try:
-            return hybrid(backend, query, sources, lexical=prose(groups))
+            return hybrid(
+                backend,
+                query,
+                sources,
+                lexical=prose(groups),
+                for_selection=for_selection,
+            )
         except (
             OSError,
             ModelError,

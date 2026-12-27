@@ -73,3 +73,33 @@ def test_throttling_reverts_whole_comparison_and_stops_spending(monkeypatch):
     result = rerank(backend, "masked", groups, corpora, 1)
     assert len(result) == 3 and request.call_count == 2
     assert all(group.ranked == corpora[scope][:1] for scope, group in result.items())
+
+
+def test_operative_clause_takes_priority_only_for_same_subject_and_source():
+    from app.rag.rerank import prefer_rule
+
+    definition = replace(
+        load_chunks()[0],
+        heading="Clinic Visit",
+        text="Clinic visit means a consultation.",
+    )
+    rule = replace(
+        definition, heading="Clinic Visits", text="Up to five consultations."
+    )
+    unrelated = replace(rule, heading="Clinic visits abroad")
+    candidates = (definition, unrelated, rule)
+    assert prefer_rule("How many visits can I claim?", candidates) == (
+        rule,
+        definition,
+        unrelated,
+    )
+    assert prefer_rule("Define clinic visit", candidates) == candidates
+    for other in (
+        replace(rule, version="0"),
+        replace(rule, source="other.pdf"),
+        replace(rule, heading="Non-clinic visits"),
+    ):
+        assert prefer_rule("How many visits?", (definition, other)) == (
+            definition,
+            other,
+        )

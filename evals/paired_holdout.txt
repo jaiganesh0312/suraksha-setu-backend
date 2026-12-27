@@ -1,0 +1,50 @@
+AAR01
+3.12 Would a stay in a psychiatric ward be handled like other admissions?
+5.14 Will the plan pay for IVF or is assisted conception carved out?
+7.6 Can I decide which of my two health covers to approach first?
+8.5 Must I be warned before my premium goes up?
+GBH05
+9.6 How can I name a recipient for benefits if I pass away?
+5.7 What does the wording exclude if an offence led to the injury?
+7.5 How much time is allowed for the company to decide my claim?
+2.24 Who qualifies as a medical practitioner according to this contract?
+GRP09
+3.11 Can the benefit pool refill once a big admission uses it up?
+9.3 If a forged hospital receipt is discovered must the payout be returned?
+5.17 Would emergency dentistry after a fall be an exception to the exclusion?
+4.1 Is an accident immediately after enrolment inside the illness waiting window?
+KUT02
+3.8 Can the person giving me a kidney claim their admission costs?
+8.1 What payment frequencies can a buyer choose for premiums?
+5.10 Are spa facilities treated as eligible places for a cure?
+2.27 How is a network provider defined for this insurance?
+MAT04
+3.13 What share of the insured amount is available for robot-assisted procedures?
+7.1 How early does a planned admission have to be reported?
+6.2 Does taking a room over budget reduce other payable hospital expenses?
+9.12 Would using up the entire cover bring protection to an automatic end?
+MDH07
+3.6 Can I claim for inpatient care at an AYUSH hospital?
+5.19 Would a wheelchair bought for recovery be classed as external equipment?
+8.4 Is there an upper age at which renewal stops?
+2.31 What dates define a policy year in the glossary?
+NAR08
+3.9 How many incident-free years do I need before a routine check-up?
+7.2 Do I arrange cashless approval myself or via the hospital?
+9.8 Where should formal written notices be delivered?
+5.1 Can I be admitted just for a diagnostic workup at the insurer's expense?
+PRM10
+3.3 How long can I submit related treatment costs incurred after leaving the ward?
+6.4 Would seeking care in Zone A add to my contribution if I bought Zone B cover?
+8.6 What written notice period applies if I end cover myself?
+5.18 Can I get reimbursed for a hearing device?
+SUP06
+3.2 How many days of medical costs leading up to hospitalisation are eligible?
+9.5 Can the insurer look through the medical file relevant to a submitted claim?
+7.5 When does the clock start for settling or rejecting my bills?
+5.6 Is professional participation in dangerous sports a reason for denial?
+VAR03
+3.10 How fast does the claim-free bonus build up and where does it stop?
+5.11 Can I include over-the-counter vitamin supplements in my bill?
+8.3 What is the cooling-off window for a first-time purchaser?
+2.40 What right of recovery does the term subrogation describe?

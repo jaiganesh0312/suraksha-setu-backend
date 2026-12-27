@@ -208,7 +208,15 @@ def combine(
 
 
 def search_scopes(
-    conn, question, vector, scopes, *, limit=3, corpora=None, lexical=None
+    conn,
+    question,
+    vector,
+    scopes,
+    *,
+    limit=3,
+    corpora=None,
+    lexical=None,
+    threshold=MIN_COSINE,
 ):
     """Search only the plan versions resolved and checked by the caller."""
     if not 1 <= limit <= 100:
@@ -229,5 +237,6 @@ def search_scopes(
             hits,
             limit=limit,
             corpus=corpora[scope] if corpora else None,
+            threshold=threshold,
         )
     return groups
