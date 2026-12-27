@@ -10,7 +10,7 @@ from threading import Lock
 from app.rag.vocabulary import normalize_terms
 
 from . import document_store
-from .chunk import PolicyChunk, load_chunks
+from .chunk import PolicyChunk, load_chunks, policy_scope, registry
 from .metadata import descriptor, parse
 from .revisions import check, revision
 from .settings import settings
@@ -287,16 +287,17 @@ _locks = [Lock() for _ in range(32)]
 
 
 @lru_cache(maxsize=128)
-def snapshot(path, expected):
+def snapshot(path, expected, topics_revision):
     result = Index(document_store.load(path, expected, extract))
     check(path, expected)
     return result
 
 
+@policy_scope()
 def index(path):
     # Serialize cold builds for a source within a worker, including cache lookup.
     with _locks[hash(path) % len(_locks)]:
-        return snapshot(path, revision(path))
+        return snapshot(path, revision(path), registry().topics_revision)
 
 
 def preload():

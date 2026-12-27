@@ -2,6 +2,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 from app.agents.routing import split_request
 from app.api import payment_chat
@@ -128,5 +129,5 @@ def dispatch(plan, text, handler):
     jobs = []
     for intent in plan.ready:
         question = " ".join(part for label, part in parts if label == intent)
-        jobs.append(_POOL.submit(handler, intent, question))
+        jobs.append(_POOL.submit(copy_context().run, handler, intent, question))
     return [job.result() for job in jobs]

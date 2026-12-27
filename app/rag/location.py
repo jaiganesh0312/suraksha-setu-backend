@@ -32,16 +32,19 @@ def regions():
 
 CARE = r"(?:surgery|treatment|treated|care|hospitalisation|hospitalization|admitted|operation|dialysis|chemotherapy)"
 PLACE = r"(?P<place>[a-z]+(?:[ -][a-z]+){0,6}?)"
-PATTERNS = [
-    re.compile(
-        rf"\b{CARE}(?: (?:(?:was |is |will be )?(?:carried out|performed|received|done|provided|planned|scheduled)|is|was|will be))? (?:in|at) (?:the )?{PLACE}(?=[?.!,;:]|$| (?:under|covered|reimbursed|with|for|on|by|if|when|and|or|instead|not|but|while|eligible|be|qualify)\b)",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        rf"\bin (?:the )?{PLACE},? (?:is |would |will |can )?(?:{product_pattern(short=True)} (?:cover|pay for|reimburse) )?(?:my )?{CARE}\b",
-        re.IGNORECASE,
-    ),
-]
+
+
+def site_patterns():
+    return [
+        re.compile(
+            rf"\b{CARE}(?: (?:(?:was |is |will be )?(?:carried out|performed|received|done|provided|planned|scheduled)|is|was|will be))? (?:in|at) (?:the )?{PLACE}(?=[?.!,;:]|$| (?:under|covered|reimbursed|with|for|on|by|if|when|and|or|instead|not|but|while|eligible|be|qualify)\b)",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            rf"\bin (?:the )?{PLACE},? (?:is |would |will |can )?(?:{product_pattern(short=True)} (?:cover|pay for|reimburse) )?(?:my )?{CARE}\b",
+            re.IGNORECASE,
+        ),
+    ]
 
 
 @dataclass(frozen=True)
@@ -103,7 +106,7 @@ def geographic_candidate(phrase):
 def treatment_site(question):
     matches = [
         site
-        for pattern in PATTERNS
+        for pattern in site_patterns()
         for m in pattern.finditer(question)
         if (site := geographic_candidate(m["place"])) is not None
     ]

@@ -26,7 +26,7 @@ from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
 from app.rag import document_rules, documents, embed, pdf_vectors
-from app.rag.chunk import METADATA, POLICIES, load_chunks, product_pattern
+from app.rag.chunk import load_chunks, metadata, policy_scope, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import Evidence, search_scopes
 from app.rag.local import local_answer, preexisting_question
@@ -77,7 +77,7 @@ class Question(BaseModel):
     @field_validator("benefit_context")
     @classmethod
     def known_benefit(cls, value):
-        if value is not None and value not in METADATA["benefit_context"]:
+        if value is not None and value not in metadata()["benefit_context"]:
             raise ValueError("Unknown benefit")
         return value
 
@@ -119,10 +119,10 @@ class Question(BaseModel):
                 label = re.search(product_pattern(short=True), text, re.IGNORECASE)[0]
                 name = next(
                     n
-                    for n in [*catalog(), *METADATA["aliases"]]
+                    for n in [*catalog(), *metadata()["aliases"]]
                     if n.casefold() == label.casefold()
                 )
-                name = METADATA["aliases"].get(name, name)
+                name = metadata()["aliases"].get(name, name)
                 return f"Can I pay for {name} in installments?"
             text = f"{self.benefit_context} — {text}"
         if self.plan_context and not CATALOG_QUESTION.search(text):
@@ -221,7 +221,7 @@ class ChatService:
         if self.topic:
             labels = [
                 label.split(" > ")[-1]
-                for label, topic in METADATA["topics"].items()
+                for label, topic in metadata()["topics"].items()
                 if topic == self.topic
             ]
             text = " ".join([text, *dict.fromkeys(labels)])
@@ -263,7 +263,7 @@ def guard(text):
         or (payment_chat.PRIVATE.search(text) and not terms)
         or routing.account_read(text)
     ):
-        if public.MEDICAL.search(text) or public.BLOCK.search(text):
+        if public.MEDICAL.search(text) or public.block_pattern().search(text):
             message = "I can explain policy terms, but I can’t decide claims, give medical advice or bypass account restrictions."
         elif payment_chat.PRIVATE.search(text):
             message = "I couldn’t match that payment request. To check your own account, ask “Show my installment schedule” or “Show my payment history” without including any IDs."
@@ -307,6 +307,7 @@ async def chat(
     return await anyio.to_thread.run_sync(run, limiter=request.app.state.chat_limiter)
 
 
+@policy_scope()
 def handle_chat(body, request, credentials, response, backend):
     text = body.routing_text()
     if not text:
@@ -403,8 +404,6 @@ def handle_chat(body, request, credentials, response, backend):
         and not re.search(r"\d", public_query)
     ):
         paths = [path for path, _ in pdf_matches] if use_documents else []
-        if paths:
-            paths.extend(POLICIES.glob("*.md"))
         mode = (
             backend.enabled is True,
             backend.local_enabled is True,
@@ -622,10 +621,11 @@ def combine(plan, results):
 
 
 # Exact public shortcuts can be answered from a complete section for every plan.
-SUGGESTIONS = {
-    question: next((c.section for c in load_chunks() if c.topic == topic), None)
-    for question, topic in METADATA["suggestions"].items()
-}
+def suggestions():
+    return {
+        question: next((c.section for c in load_chunks() if c.topic == topic), None)
+        for question, topic in metadata()["suggestions"].items()
+    }
 
 
 def suggested_sections(text, plans):
@@ -643,7 +643,7 @@ def suggested_sections(text, plans):
     if not benefit:
         return ()
     if waits:
-        return (benefit, "wait") if benefit in METADATA["related"] else ()
+        return (benefit, "wait") if benefit in metadata()["related"] else ()
     return (benefit,)
 
 
@@ -702,13 +702,13 @@ def suggested_section(text, plans):
     ):
         if re.fullmatch(rf"compare {plan}(?:(?:, | and | vs ){plan})+ {topic}", q):
             return section
-    return METADATA["suggestions"].get(q + "?")
+    return metadata()["suggestions"].get(q + "?")
 
 
 def preexisting_answer(clauses, *, filing=False):
     # Both sections contain unrelated rules. Quote only the complete disease
     # definition and the continuous-cover requirement from each selected plan.
-    prefixes = METADATA["preexisting_prefixes"]
+    prefixes = metadata()["preexisting_prefixes"]
     filing_sections = {c.section for c in clauses if c.topic == "claims"}
     passages = {}
     citations = []

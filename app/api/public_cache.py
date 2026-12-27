@@ -14,7 +14,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
-from app.rag.chunk import METADATA, POLICIES
+from app.rag.chunk import registry
 from app.rag.revisions import revision
 from app.rag.settings import settings as retrieval
 
@@ -62,14 +62,16 @@ class PublicCache:
         )
 
     def key(self, text, mode, paths=()):
-        files = [revision(path) for path in sorted(paths or POLICIES.glob("*.md"))]
+        current = registry()
+        files = [revision(path) for path in sorted(paths)]
         payload = json.dumps(
             [
                 self.namespace,
                 text,
                 mode,
                 files,
-                METADATA,
+                current.topics_revision,
+                [rev for _, rev in current.sources],
                 retrieval.min_cosine,
                 retrieval.hnsw,
             ],

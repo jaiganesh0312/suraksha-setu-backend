@@ -16,15 +16,20 @@ _FILING = re.compile(
 )
 # Identify the timing described by the customer, without classifying a named
 # illness. The account resolver replaces "my policy" with the verified plan.
-_PRIOR_CONDITION = re.compile(
-    r"\bpre[- ]?existing\b"
-    r"|\b(?:i (?:already )?had|diagnosed|treated|treatment|condition|illness|disease)\b"
-    r"(?![^?;.!]{0,100}\b(?:accident|injury|fracture|fall|crash)\b)"
-    r"[^?;.!]{0,100}\b(?:before|prior to) "
-    r"(?:(?:i |we )?(?:bought|purchased|buying|purchasing|took out|taking out|get|got) )?"
-    rf"(?:(?:my|our|the|this|a) )?(?:current )?(?:policy|plan|coverage|cover|{product_pattern()})\b",
-    re.IGNORECASE,
-)
+
+
+def prior_pattern():
+    return re.compile(
+        r"\bpre[- ]?existing\b"
+        r"|\b(?:i (?:already )?had|diagnosed|treated|treatment|condition|illness|disease)\b"
+        r"(?![^?;.!]{0,100}\b(?:accident|injury|fracture|fall|crash)\b)"
+        r"[^?;.!]{0,100}\b(?:before|prior to) "
+        r"(?:(?:i |we )?(?:bought|purchased|buying|purchasing|took out|taking out|get|got) )?"
+        rf"(?:(?:my|our|the|this|a) )?(?:current )?(?:policy|plan|coverage|cover|{product_pattern()})\b",
+        re.IGNORECASE,
+    )
+
+
 _ABROAD = re.compile(r"\b(?:abroad|overseas|outside india)\b", re.IGNORECASE)
 _PLACE = re.compile(
     r"\bin (?:the )?([a-z]+(?:[ -][a-z]+){0,3}?)(?=[,.!?;]|$| (?:under|and|but|can|could|while)\b)",
@@ -49,7 +54,7 @@ def claim_scenario(
             product_pattern(), place.casefold()
         ) and geographic_candidate(place):
             return "location"
-    return "preexisting" if _PRIOR_CONDITION.search(question) else "filing"
+    return "preexisting" if prior_pattern().search(question) else "filing"
 
 
 def claim_treatment_region(question):

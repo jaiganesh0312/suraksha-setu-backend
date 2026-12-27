@@ -3,7 +3,7 @@
 import re
 
 from app.llm.policy import PolicyAnswer, location_rule
-from app.rag.chunk import METADATA, product_pattern
+from app.rag.chunk import metadata, product_pattern
 
 
 def public_rule(question, scope, corpus):
@@ -69,7 +69,7 @@ def public_rule(question, scope, corpus):
     selected = tuple(c for c in sources if c.topic in topics)
     if rule == "dental_exception":
         selected = tuple(
-            c for c in selected if c.text.casefold() in METADATA["dental_exceptions"]
+            c for c in selected if c.text.casefold() in metadata()["dental_exceptions"]
         )
     if not topics.issubset({c.topic for c in selected}):
         return None

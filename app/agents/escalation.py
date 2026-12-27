@@ -12,15 +12,18 @@ _REQUEST = re.compile(
     r"(?P<topic>claim|policy|payment|premium|instal{1,2}ment))?(?: please)?",
     re.IGNORECASE,
 )
-_HELP = re.compile(
-    r"how (?:do i|can i|to) (?:(?:raise|file|open|create) a (?:support )?ticket|contact (?:customer )?support)"
-    rf"(?: (?:for|under|with) {product_pattern()})?",
-    re.IGNORECASE,
-)
+
+
+def help_pattern():
+    return re.compile(
+        r"how (?:do i|can i|to) (?:(?:raise|file|open|create) a (?:support )?ticket|contact (?:customer )?support)"
+        rf"(?: (?:for|under|with) {product_pattern()})?",
+        re.IGNORECASE,
+    )
 
 
 def instructions(text: str) -> bool:
-    return bool(_HELP.fullmatch(text.rstrip("?.! ")))
+    return bool(help_pattern().fullmatch(text.rstrip("?.! ")))
 
 
 def requested_topic(text: str) -> str | None:

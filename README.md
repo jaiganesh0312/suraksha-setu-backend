@@ -636,3 +636,17 @@ restarts. New or changed sources rebuild on first access. A read-only cache
 can still serve existing entries and falls back to in-memory extraction on
 misses. An invalid source can prevent startup. Validate new wordings before
 publishing them. Remove obsolete files for retired sources during maintenance.
+
+### Policy updates during operation
+
+The chat handler takes a snapshot of the Markdown policy catalog and
+`data/policy_topics.json` for each turn. Routing, guard patterns, vocabulary,
+public cache keys and concurrent intent handlers use that snapshot. New turns
+pick up added, changed and removed files without restarting workers. Publish
+validated files by atomic replacement. Coordinate multi-file deployments
+because separate file replacements are not one transaction. Public document
+indexes also refresh postings when the topic vocabulary changes.
+
+This reload covers public retrieval. Provision new products separately for
+checkout and eligibility, and run the existing vector import when wording
+changes. Registry reload never initiates paid embedding generation.

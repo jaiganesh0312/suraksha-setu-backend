@@ -2,20 +2,83 @@
 
 import json
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from pathlib import Path
 
-from .revisions import check, revision
+from .revisions import check, fingerprint, revision
 from .split import SplitConfig
 
 DEFAULT_CONFIG = SplitConfig()
 POLICIES = Path(__file__).resolve().parents[2] / "data" / "policies"
-METADATA = json.loads((POLICIES.parent / "policy_topics.json").read_text())
-TOPIC_LABELS = {
-    label.split(" > ")[-1].casefold(): topic
-    for label, topic in METADATA["topics"].items()
-}
+
+
+@dataclass(frozen=True, eq=False)
+class Registry:
+    topics_revision: tuple
+    sources: tuple
+    data: dict
+
+    @cached_property
+    def labels(self):
+        return {
+            label.split(" > ")[-1].casefold(): topic
+            for label, topic in self.data["topics"].items()
+        }
+
+    @cached_property
+    def chunks(self):
+        return tuple(_snapshot(self.sources, DEFAULT_CONFIG, True))
+
+
+_active = ContextVar("policy_registry", default=None)
+
+
+@lru_cache(maxsize=8)
+def _registry(path, expected, sources):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if fingerprint(path) != expected:
+        raise OSError("Topic metadata changed during loading")
+    return Registry(expected, sources, data)
+
+
+def signature(directory):
+    sources = tuple((p, revision(p)) for p in sorted(directory.glob("*.md")))
+    if not sources:
+        raise ValueError(f"No policy files in {directory}")
+    return sources
+
+
+def registry():
+    current = _active.get()
+    if current is not None:
+        return current
+    path = POLICIES.parent / "policy_topics.json"
+    return _registry(path, fingerprint(path), signature(POLICIES))
+
+
+@contextmanager
+def policy_scope():
+    current = registry()
+    token = _active.set(current)
+    try:
+        # Materialize before the request can observe a subsequent publication.
+        _ = current.chunks
+        yield current
+    finally:
+        _active.reset(token)
+
+
+def metadata():
+    return registry().data
+
+
+def topic_labels():
+    return registry().labels
+
+
 HEADER = re.compile(r"Plan code: (\w+) \| Version: (\d+(?:\.\d+)*)")
 HEADING = re.compile(r"(##|###) (\d+(?:\.\d+)?)\.? +(.+)")
 
@@ -44,8 +107,8 @@ class PolicyChunk:
     def topic(self):
         return (
             self.topic_override
-            or METADATA["topics"].get(self.heading)
-            or TOPIC_LABELS.get(self.heading.casefold())
+            or metadata()["topics"].get(self.heading)
+            or topic_labels().get(self.heading.casefold())
         )
 
     @property
@@ -59,12 +122,12 @@ class PolicyChunk:
     def geographic_exclusion(self):
         return (
             self.topic == "exclusion"
-            and self.text.strip() in METADATA["geographic_exclusions"]
+            and self.text.strip() in metadata()["geographic_exclusions"]
         )
 
     @property
     def related_topics(self):
-        return self.links or METADATA["related"].get(self.topic, ())
+        return self.links or metadata()["related"].get(self.topic, ())
 
     def applicable(self, question):
         if self.variants and not any(
@@ -72,7 +135,7 @@ class PolicyChunk:
             for label in self.variants
         ):
             return False
-        markers = set(METADATA["illustration_headings"])
+        markers = set(metadata()["illustration_headings"])
         if self.topic == "illustration" or markers.intersection(
             self.heading.casefold().split()
         ):
@@ -198,16 +261,15 @@ def expand_context(
 
 
 def load_chunks(
-    directory: Path = POLICIES,
+    directory: Path | None = None,
     *,
     config: SplitConfig | None = DEFAULT_CONFIG,
     split_exclusions: bool = True,
 ) -> list[PolicyChunk]:
-    paths = sorted(directory.glob("*.md"))
-    if not paths:
-        raise ValueError(f"No policy files in {directory}")
-    signature = tuple((p, revision(p)) for p in paths)
-    return list(_snapshot(signature, config, split_exclusions))
+    if directory is None and config == DEFAULT_CONFIG and split_exclusions:
+        return list(registry().chunks)
+    sources = registry().sources if directory is None else signature(directory)
+    return list(_snapshot(sources, config, split_exclusions))
 
 
 @lru_cache(maxsize=8)
@@ -236,7 +298,7 @@ def product_pattern(*, short=False):
     if short:
         labels.update(
             alias.casefold()
-            for alias, name in METADATA["aliases"].items()
+            for alias, name in metadata()["aliases"].items()
             if name.casefold() in labels
         )
     return (
@@ -250,7 +312,7 @@ def short_name(name):
     return next(
         (
             alias.casefold()
-            for alias, full in METADATA["aliases"].items()
+            for alias, full in metadata()["aliases"].items()
             if full.casefold() == name.casefold()
         ),
         name.casefold(),

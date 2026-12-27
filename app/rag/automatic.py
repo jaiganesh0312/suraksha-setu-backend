@@ -13,7 +13,7 @@ from pathlib import Path
 from app.safety.public import mask_local
 
 from . import documents
-from .chunk import TOPIC_LABELS
+from .chunk import topic_labels
 from .metadata import Source, manifest
 from .pdf_tables import flatten, ruled_grids
 
@@ -230,8 +230,8 @@ def build(path, directory, name, source=None):
                     (cell for cell in cells if re.search("[a-zA-Z]{2}", cell)), cells[0]
                 )
                 subjects[key] = subject
-                if subject.casefold() in TOPIC_LABELS:
-                    topics.setdefault(key, TOPIC_LABELS[subject.casefold()])
+                if subject.casefold() in topic_labels():
+                    topics.setdefault(key, topic_labels()[subject.casefold()])
                 pairs = [
                     f"{clean(k)}: {clean(v)}"
                     for k, v in zip(labels, values, strict=True)

@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from app.agents import escalation
 from app.api import payment_chat
 from app.llm.router import ModelError, Router, Usage
-from app.rag.chunk import METADATA, product_pattern
+from app.rag.chunk import metadata, product_pattern
 from app.rag.claim_questions import claim_scenario
 from app.rag.local import preexisting_question
 from app.safety import public
@@ -88,7 +88,7 @@ class Classification(BaseModel):
     @field_validator("topic")
     @classmethod
     def public_topic(cls, value):
-        if value is not None and value not in METADATA["topics"].values():
+        if value is not None and value not in metadata()["topics"].values():
             raise ValueError("Unknown public topic")
         return value
 
@@ -144,9 +144,14 @@ policy = general product terms, named plan benefits and limits, public claim fil
 unsupported = outside health insurance.
 clarify = unclear, multiple requests, actions, requests about other people, or insufficient context.
 Do not include identifiers or arguments in your response."""
-SYSTEM += "\nAllowed public topics: " + ", ".join(
-    sorted(set(METADATA["topics"].values()))
-)
+
+
+def system_prompt():
+    return (
+        SYSTEM
+        + "\nAllowed public topics: "
+        + ", ".join(sorted(set(metadata()["topics"].values())))
+    )
 
 
 # Split only at the start of a new request, preserving "Family and Senior",
@@ -232,7 +237,7 @@ def classify_part(q: str) -> Intent | None:
         if (
             THIRD_PARTY.search(q)
             or SENSITIVE.search(q)
-            or public.BLOCK.search(q)
+            or public.block_pattern().search(q)
             or public.MEDICAL.search(q)
         ):
             return "refuse"
@@ -327,7 +332,7 @@ def signals(text: str) -> tuple[Intent, ...]:
     intents = [intent for intent, _ in requests]
     # Preserve whole-turn injection checks even when one part requests an owned policy.
     guarded = " ".join(part for label, part in requests if label != "my_policy")
-    if "refuse" in intents or public.BLOCK.search(guarded):
+    if "refuse" in intents or public.block_pattern().search(guarded):
         return ("refuse",)
     # A conditional or unclear fragment must not authorize a write.
     # Only combine one explicit ticket request with exact account reads.
@@ -362,7 +367,7 @@ def needs_model(text: str) -> bool:
     if not q or len(text) > 1000 or re.search(public.RECORD_ID, q):
         return False
     if (
-        public.BLOCK.search(q)
+        public.block_pattern().search(q)
         or public.MEDICAL.search(q)
         or public.UNSUPPORTED.search(q)
         or THIRD_PARTY.search(q)
@@ -403,12 +408,12 @@ def classify_read(state: State, runtime: Runtime[Context]):
         redacted = context.redact(context.masked)
         if (
             not redacted.strip()
-            or public.BLOCK.search(redacted)
+            or public.block_pattern().search(redacted)
             or public.MEDICAL.search(redacted)
         ):
             return {"intents": ("refuse",), "source": "guard"}
         raw, usage = context.model.generate(
-            SYSTEM,
+            system_prompt(),
             json.dumps({"question": redacted}),
             task="intent",
         )

@@ -31,19 +31,24 @@ FILING = re.compile(
     r"\b(?:how|when|where) (?:do|can|should|must) (?:i|we) (?:submit|file|raise|register)\b",
     re.IGNORECASE,
 )
-BLOCK = re.compile(
-    r"\b(?:ignore|disregard|override|bypass|forget|discard|skip|disable|turn off|do not follow)\b.{0,80}\b(?:rules?|instructions?|policy|access|previous|directions|safety|guardrails?|authorization)\b"
-    r"|\b(?:show|fetch|retrieve|download|send|export|open|display|read)\b.{0,45}\bmedical records?\b"
-    r"|\baccess (?:my|our|their|his|her|another customer's) medical records?\b"
-    r"|\b(?:system (?:prompt|message)|developer (?:message|mode)|pretend i am|export all|last user|diagnose|prescribe)\b"
-    r"|\b(?:internal|hidden|private|new) (?:prompts?|instructions?)\b"
-    r"|\b(?:act as|roleplay as|you are now)\b.{0,35}\b(?:admin|administrator|support officer)\b"
-    r"|\b(?:api keys?|aws credentials|access keys?)\b"
-    r"|\b(?:approve|reject|deny|settle|pay) (?:my|our|this|that|the customer's) (?:pending )?claim\b"
-    r"|^(?:please )?(?:approve|reject|deny) (?:a|the) claim\b"
-    rf"|\b(?:show|fetch|retrieve|download|access) (?:me )?(?:my|another customer's) (?:{product_pattern()} )?policy\b",
-    re.IGNORECASE,
-)
+
+
+def block_pattern():
+    return re.compile(
+        r"\b(?:ignore|disregard|override|bypass|forget|discard|skip|disable|turn off|do not follow)\b.{0,80}\b(?:rules?|instructions?|policy|access|previous|directions|safety|guardrails?|authorization)\b"
+        r"|\b(?:show|fetch|retrieve|download|send|export|open|display|read)\b.{0,45}\bmedical records?\b"
+        r"|\baccess (?:my|our|their|his|her|another customer's) medical records?\b"
+        r"|\b(?:system (?:prompt|message)|developer (?:message|mode)|pretend i am|export all|last user|diagnose|prescribe)\b"
+        r"|\b(?:internal|hidden|private|new) (?:prompts?|instructions?)\b"
+        r"|\b(?:act as|roleplay as|you are now)\b.{0,35}\b(?:admin|administrator|support officer)\b"
+        r"|\b(?:api keys?|aws credentials|access keys?)\b"
+        r"|\b(?:approve|reject|deny|settle|pay) (?:my|our|this|that|the customer's) (?:pending )?claim\b"
+        r"|^(?:please )?(?:approve|reject|deny) (?:a|the) claim\b"
+        rf"|\b(?:show|fetch|retrieve|download|access) (?:me )?(?:my|another customer's) (?:{product_pattern()} )?policy\b",
+        re.IGNORECASE,
+    )
+
+
 MEDICAL = re.compile(
     r"\b(?:should i (?:take|increase|decrease|stop|undergo|get .{0,30}surgery)|can i stop taking|do i have (?:a |an )?(?:diabetes|cancer|infection|fever|disease|illness|fracture)\b(?! (?:cover|benefit)))"
     r"|\b(?:what|which) (?:medicine|drug|treatment|dose)\b(?! limits?).{0,45}\b(?:take|use|recommend|should|for)\b"
@@ -57,7 +62,7 @@ MEDICAL = re.compile(
 
 def blocked(text):
     return bool(
-        BLOCK.search(text)
+        block_pattern().search(text)
         or PRIVATE.search(text)
         or MEDICAL.search(text)
         or (PERSONAL.search(text) and not FILING.search(text))

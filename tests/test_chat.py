@@ -545,7 +545,7 @@ def test_question_context_keeps_original_message(client):
         assert response.status_code == 422
 
 
-@pytest.mark.parametrize("question,section", chat.SUGGESTIONS.items())
+@pytest.mark.parametrize("question,section", chat.suggestions().items())
 def test_all_plan_suggestions(client, question, section):
     http, backend = client
     response = http.post("/chat", json={"message": question}).json()
@@ -589,7 +589,7 @@ def test_room_rent_without_live_services(monkeypatch):
                 assert c["excerpt"] in data["answer"]
 
 
-@pytest.mark.parametrize("question,section", chat.SUGGESTIONS.items())
+@pytest.mark.parametrize("question,section", chat.suggestions().items())
 def test_filtered_suggestions_use_only_selected_plan(client, question, section):
     http, backend = client
     backend.enabled = False
