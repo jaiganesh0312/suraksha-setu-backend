@@ -69,3 +69,21 @@ uv run python -m evals.pdf_recall
 uv run python -m evals.paraphrases
 TEST_PGVECTOR=1 TEST_REDIS_URL="$ISOLATED_REDIS_URL" uv run python -m pytest -q
 ```
+
+### Cached question transfer to PDF prose
+
+Run `uv run python -m evals.pdf_transfer` with both local embedding caches.
+This offline diagnostic forces each PDF scope for 15 existing Setu questions
+across five topics. The original product names remain in both text and vectors.
+It compares lexical search, exact cosine and production fusion before support
+expansion. It bypasses routing, approximate search and answer generation.
+These are repeated templates, so the scores cannot establish performance on
+unseen customer questions.
+
+Of 150 pairs, six lacked a matching benefit heading for pre- or
+post-hospitalisation in the lump-sum product. They are reported separately
+and do not measure abstention. On the 144 eligible pairs, lexical retrieval
+ranked the target first 144 times. Dense and hybrid each ranked it first 131
+times. All 13 misses for each method involved pre-existing diseases. All
+three methods returned the target in the first five for every eligible pair.
+Keep separate evaluation questions for validating any ranking changes.
