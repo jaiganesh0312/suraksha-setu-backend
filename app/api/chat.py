@@ -196,6 +196,9 @@ class ChatService:
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
         self.pdf_vectors = self.enabled and settings.pdf_vectors
+        self.cache_profile = (
+            self.router.settings.model_dump_json() if self.enabled else ""
+        )
         self.intent_model = (
             self.router if self.enabled and settings.intent_model_enabled else None
         )
@@ -318,30 +321,43 @@ def chat(
         else:
             response.headers["X-Chat-Intent-Source"] = plan.source
 
-    key = None
-    result = None
-    if (
+    use_documents = bool(
         pdf_matches
         and not plan.login
         and "refuse" not in plan.ready
         and not escalation.instructions(text)
         and "ticket" not in text.casefold()
-    ):
-        result = document_answer(text, pdf_matches, backend)
-    if (
-        result is None
-        and plan.cache_eligible
-        and not guard(text)
-        and not re.search(r"\d", text)
-    ):
-        key = chat_runtime.cache.key(text, (backend.enabled, backend.local_enabled))
-        result = chat_runtime.cache.read(key)
-        trace.cache = "hit" if result else "miss"
-    if result is None:
+    )
+
+    def compute():
         with trace.stage("answer"):
-            result = dispatch_question(plan, text, credentials, backend, owner)
-        if key is not None:
-            chat_runtime.cache.write(key, result)
+            if use_documents:
+                return document_answer(text, pdf_matches, backend)
+            return dispatch_question(plan, text, credentials, backend, owner)
+
+    # Product codes can contain digits. Any other numbers bypass public caching.
+    public_query = pdf_matches[0][1] if use_documents else text
+    key = None
+    if (
+        plan.cache_eligible
+        and not body.save_history
+        and not guard(text)
+        and not re.search(r"\d", public_query)
+    ):
+        paths = [path for path, _ in pdf_matches] if use_documents else []
+        mode = (
+            backend.enabled is True,
+            backend.local_enabled is True,
+            getattr(backend, "pdf_vectors", False) is True,
+            getattr(backend, "cache_profile", "")
+            if isinstance(backend, ChatService)
+            else "",
+        )
+        try:
+            key = chat_runtime.cache.key(text, mode, paths)
+        except OSError:
+            logging.getLogger(__name__).warning("Public cache fingerprint unavailable")
+    result = chat_runtime.cache.resolve(key, compute, trace) if key else compute()
     trace.path = result.path
     if body.save_history:
         # History never stores account snapshots, rejected input or ticket actions.
@@ -935,12 +951,15 @@ def document_answer(text, matches, backend):
         )
     evidence = []
     primary = []
+    path_label = "documents"
     try:
         for path, query in matches:
             masked = public.mask_local(query)
             hits = documents.search(path, masked)
             if len(matches) == 1 and getattr(backend, "pdf_vectors", False) is True:
                 hits = pdf_vectors.rerank(masked, hits, backend)
+                if backend.trace.pdf_fallback:
+                    path_label = "fallback"
             if not hits:
                 return ChatResponse(
                     status="abstained",
@@ -963,7 +982,7 @@ def document_answer(text, matches, backend):
         raise unavailable() from None
     return ChatResponse(
         status="answered",
-        path="documents",
+        path=path_label,
         answer="\n\n".join(
             filter(
                 None,

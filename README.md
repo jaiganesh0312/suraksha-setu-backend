@@ -241,7 +241,32 @@ curl -X POST http://127.0.0.1:8000/chat -H 'Content-Type: application/json' -d '
 
 Exact shortcuts, including the ambulance example, use the numbered policy files directly. Account operations require a verified session. Hybrid mode can use AWS for other policy questions. With the LLM disabled, a missing AI allowance, or a service outage, local search ranks the current published headings and clauses using keyword overlap, synonyms and term rarity. It quotes the matching plan and version or abstains when evidence is insufficient. Stale vector results are discarded before generation. Rejected model answers stay rejected. Setting `CHAT_ENABLED=false` disables broader policy search while keeping the pre-existing public shortcuts and account commands.
 
-The server caches up to 256 verified public answers for five minutes per process. Changes to the policy files invalidate cache keys. Personal, mixed, failed and fallback turns bypass storage. Customer queries and records stay out of the shared cache. Logs contain a request ID, route, cache status, AI reservation status and latency measurements. The proxy forwards `X-Request-ID` and `Server-Timing` for chat diagnostics.
+### Shared public response cache
+
+Set `CHAT_REDIS_URL` to the same trusted Redis endpoint on all workers, for example
+`redis://127.0.0.1:6379/0` on a local development machine. Use a private Redis service
+with authenticated TLS (`rediss://`) for remote deployments. Keep credentials in secrets.
+Set `CHAT_CACHE_NAMESPACE` per environment and change it when rolling out incompatible
+answer rules. Restart workers after configuration changes. Redis must allow GET, SET,
+and the lock release script for the application prefix `suraksha:public:v1:`.
+
+Only standalone, rule-classified public policy questions are eligible. Saved conversations,
+private and mixed requests, numbers other than recognized PDF product codes, account
+operations, failed answers and fallback results bypass storage. Cached answers require
+citations. Model-classified turns bypass the cache, including when all-request classification
+is enabled. Set `CHAT_INTENT_MODEL_ALL_REQUESTS=false` to allow Setu rule shortcuts.
+
+The five-minute expiry applies to both Redis and the 256-entry local fallback.
+Keys hash the exact question, namespace, policy contents, topic metadata and retrieval
+configuration. The query itself is never stored in Redis. On a miss a worker waits up
+to five seconds for a 45-second lease, then rechecks the cache. Longer requests may
+compute independently. Redis errors trigger five seconds of local caching before retry.
+Use an appropriate Redis memory limit and eviction policy for your traffic.
+
+For integration tests set `TEST_REDIS_URL` to an isolated Redis URL and run
+`uv run python -m pytest tests/test_public_cache.py`. Tests use unique namespaces.
+Request logs show cache status, AI reservation and timings without chat content.
+
 
 Hosted inference is limited to 20 turns per verified account and 40 turns shared by guests per ten minutes. Set `CHAT_MEMBER_AI_TURNS` and `CHAT_GUEST_AI_TURNS` to change those allowances. Zero disables that group's hosted requests. One turn can use several AWS calls. Failed attempts count. A database outage disables new paid calls. Local answers remain available.
 

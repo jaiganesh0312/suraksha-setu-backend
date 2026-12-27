@@ -1,10 +1,7 @@
 """Public response cache, paid turn reservations and content-free request metrics."""
 
 import logging
-from collections import OrderedDict
 from contextlib import contextmanager
-from hashlib import sha256
-from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
@@ -13,49 +10,14 @@ from fastapi import HTTPException
 from psycopg_pool import PoolTimeout, TooManyRequests
 
 from app.api import auth
+from app.api.public_cache import PublicCache, configured_cache
 from app.db import chat
-from app.rag.chunk import POLICIES
 
 log = logging.getLogger("uvicorn.error")
 DB_ERRORS = (psycopg.Error, PoolTimeout, TooManyRequests)
 
 
-class PublicCache:
-    """Process-local, bounded and invalidated when the public corpus changes."""
-
-    def __init__(self):
-        self.entries = OrderedDict()
-        self.lock = Lock()
-
-    def key(self, text, enabled):
-        files = tuple(
-            (p.name, p.stat().st_mtime_ns) for p in sorted(POLICIES.glob("*.md"))
-        )
-        return (sha256(text.encode()).digest(), enabled, files)
-
-    def read(self, key):
-        with self.lock:
-            entry = self.entries.get(key)
-            if entry and entry[0] > monotonic():
-                self.entries.move_to_end(key)
-                return entry[1].model_copy(deep=True)
-            self.entries.pop(key, None)
-
-    def write(self, key, result):
-        if (
-            result.status != "answered"
-            or not result.citations
-            or result.path not in {"rule", "local", "generation"}
-        ):
-            return
-        with self.lock:
-            self.entries[key] = (monotonic() + 300, result.model_copy(deep=True))
-            self.entries.move_to_end(key)
-            if len(self.entries) > 256:
-                self.entries.popitem(last=False)
-
-
-cache = PublicCache()
+cache: PublicCache = configured_cache()
 
 
 class Trace:
@@ -64,6 +26,7 @@ class Trace:
         self.stages = {}
         self.cache = "bypass"
         self.ai = "skipped"
+        self.pdf_fallback = False
         self.path = "error"
 
     @contextmanager

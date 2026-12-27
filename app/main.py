@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from app.api.auth import router as customer_router
 from app.api.chat import router
 from app.api.chat_history import router as history_router
-from app.api.chat_runtime import trace_chat
+from app.api.chat_runtime import cache, trace_chat
 from app.api.checkout import recover
 from app.api.checkout import router as checkout_router
 from app.api.email_auth import router as email_router
@@ -46,6 +46,7 @@ async def lifespan(app):
         finally:
             worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
+            await run_in_threadpool(cache.close)
             await run_in_threadpool(close_pool)
 
 

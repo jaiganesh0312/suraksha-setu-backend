@@ -57,10 +57,12 @@ def rerank(query, hits, backend):
     try:
         with policies.connect() as conn:
             if not ready(conn, candidates):
+                backend.trace.pdf_fallback = True
                 log.warning("PDF rerank skipped because the index is incomplete")
                 return hits
         redacted = backend.redact(query)
         if not redacted.strip():
+            backend.trace.pdf_fallback = True
             return hits
         result = backend.embed_query(redacted)
         embed.validate(result)
@@ -80,6 +82,7 @@ def rerank(query, hits, backend):
         PoolTimeout,
         TooManyRequests,
     ) as exc:
+        backend.trace.pdf_fallback = True
         log.warning("PDF rerank unavailable (%s)", type(exc).__name__)
         return hits
     allowed = set(candidates)
