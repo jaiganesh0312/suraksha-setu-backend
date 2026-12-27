@@ -69,16 +69,20 @@ def rerank(backend, question, groups, corpora, limit):
             for c in group.ranked + group.supporting
         ):
             raise ValueError("Unverified reranking candidate")
-    result = {}
-    for scope, group in groups.items():
-        candidates = group.ranked[:WINDOW]
-        if len(candidates) > 1:
-            try:
+    original = {scope: group.ranked[:WINDOW] for scope, group in groups.items()}
+    ranked = original.copy()
+    try:
+        for scope, candidates in original.items():
+            if len(candidates) > 1:
                 with backend.trace.stage("rerank"):
-                    candidates = order(region, question, candidates)
-            except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
-                log.warning("Reranker fallback (%s)", type(exc).__name__)
-                backend.trace.fallback = "rerank"
+                    ranked[scope] = order(region, question, candidates)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
+        # Do not spend further calls or mix scoring methods across a comparison.
+        log.warning("Reranker fallback (%s)", type(exc).__name__)
+        backend.trace.fallback = "rerank"
+        ranked = original
+    result = {}
+    for scope, candidates in ranked.items():
         primary = candidates[:limit]
         result[scope] = Evidence(primary, support(question, primary, corpora[scope]))
     return result

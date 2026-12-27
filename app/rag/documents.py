@@ -106,12 +106,24 @@ def identify(question):
     return []
 
 
+@lru_cache(maxsize=8)
+def markdown_indices(current):
+    sources = {}
+    for clause in current.chunks:
+        sources.setdefault((clause.plan_id, clause.version), []).append(clause)
+    return {scope: Index(chunks) for scope, chunks in sources.items()}
+
+
+def markdown(scopes):
+    indices = markdown_indices(registry())
+    return [indices[scope] for scope in scopes]
+
+
 def scoped_indices(matches):
     """Resolve explicit cross-format comparisons without expanding a named subset."""
     query = matches[0][1]
     indices = [index(path) for path, _ in matches]
-    chunks = load_chunks()
-    names = {c.plan_name for c in chunks}
+    names = {c.plan_name: (c.plan_id, c.version) for c in load_chunks()}
     selected = [
         name
         for name in sorted(names)
@@ -123,7 +135,7 @@ def scoped_indices(matches):
         raise AmbiguousDocument("Specify a single product or request a comparison")
     for name in selected:
         query = re.sub(rf"\b{re.escape(name)}\b", " ", query, flags=re.IGNORECASE)
-        indices.append(Index(c for c in chunks if c.plan_name == name))
+        indices.extend(markdown([names[name]]))
     return query, indices
 
 

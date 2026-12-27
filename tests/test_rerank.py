@@ -47,3 +47,29 @@ def test_bounded_semantic_rerank(mode, monkeypatch):
     assert result[scope].ranked == (
         clauses[19:16:-1] if mode == "success" else clauses[:3]
     )
+
+
+def test_throttling_reverts_whole_comparison_and_stops_spending(monkeypatch):
+    backend = SimpleNamespace(trace=Trace(), rerank_region="us-west-2")
+    chunks = load_chunks()
+    scopes = sorted({(c.plan_id, c.version) for c in chunks})
+    corpora = {
+        scope: tuple(c for c in chunks if (c.plan_id, c.version) == scope)[:2]
+        for scope in scopes
+    }
+    groups = {s: Evidence(cs, ()) for s, cs in corpora.items()}
+    request = Mock(
+        side_effect=[
+            {
+                "results": [
+                    {"index": 1, "relevanceScore": 0.8},
+                    {"index": 0, "relevanceScore": 0.2},
+                ]
+            },
+            aws.ServiceUnavailable(),
+        ]
+    )
+    monkeypatch.setattr(aws, "call", request)
+    result = rerank(backend, "masked", groups, corpora, 1)
+    assert len(result) == 3 and request.call_count == 2
+    assert all(group.ranked == corpora[scope][:1] for scope, group in result.items())

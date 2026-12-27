@@ -661,3 +661,18 @@ the database connection closes. Comparisons above three plans skip reranking.
 The service sends at most 4,000 characters per candidate for scoring and
 retains the full source for citations. Invalid rankings and AWS failures
 preserve hybrid order. Inspect the rerank timing and fallback trace fields.
+
+### Shared retrieval and answer selection
+
+The public chat routes resolve product names and exact rules before calling
+`answer_indices`. Markdown, PDFs and reviewed transcripts share
+`documents.Index` and `app/rag/pipeline.py` for scope checks, offline fusion,
+snapshot verification, hybrid retrieval, reranking and evidence validation.
+The Markdown adapter retains numbered section splitting and exact benefit
+rules. Document adapters preserve table constraints and mandatory clauses.
+
+With `CHAT_DOCUMENT_SELECTION=true`, eligible document comparisons use the
+same citation-ID selector as Markdown. The selector must cover every requested
+plan and version. Missing or invented IDs cause abstention. Exact table and
+numeric document lookups remain local. If a reranker call fails, all plans
+use the original hybrid order and no further reranking calls are made that turn.

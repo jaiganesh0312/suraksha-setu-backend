@@ -8,8 +8,7 @@ from math import log
 from app.llm.facts import verified_text
 from app.llm.policy import PolicyAnswer, abstain, grounding_error
 from app.rag.chunk import product_pattern
-from app.rag.hybrid import SYNONYMS, combine
-from app.rag.location import overseas
+from app.rag.hybrid import SYNONYMS
 from app.rag.vocabulary import normalize_terms
 
 # Normalize the customer's vocabulary to words used in the source documents.
@@ -98,20 +97,7 @@ def ranked_clauses(question, clauses):
     return [c for key in keys for c in clauses if (c.clause_id or c.section) == key]
 
 
-def local_answer(question, scopes, corpus):
-    selected = []
-    for scope in scopes:
-        clauses = [c for c in corpus if (c.plan_id, c.version) == scope]
-        primary = ranked_clauses(question, clauses)
-        if overseas(question):
-            primary = [c for c in clauses if c.geographic_exclusion] + primary
-        if not primary:
-            return abstain("no_evidence", "no_local_match")
-        evidence = combine(
-            question, scope, primary, [], limit=len(primary), corpus=clauses
-        )
-        selected.extend(evidence.ranked + evidence.supporting)
-    evidence = tuple(dict.fromkeys(selected))
+def render(question, evidence):
     if grounding_error(question, evidence):
         return abstain("no_evidence", "insufficient_local_evidence")
     lines = []

@@ -19,17 +19,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.agents import escalation, execution, routing
 from app.api import auth, chat_runtime, payment_chat, plan_advice
 from app.db import chat as history
-from app.db.policies import connect
 from app.llm import followup, synthesis
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
-from app.rag import document_rules, documents, embed, pdf_vectors, rerank
+from app.rag import document_rules, documents, embed, local, pipeline
 from app.rag.chunk import load_chunks, metadata, policy_scope, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
-from app.rag.hybrid import Evidence, search_scopes
-from app.rag.local import local_answer, preexisting_question
+from app.rag.local import preexisting_question
 from app.rag.resolver import CATALOG_QUESTION, ClarificationRequired, resolve_plans
 from app.safety import public
 
@@ -219,7 +217,8 @@ class ChatService:
         self.classify_all = settings.intent_model_all_requests
 
     def embed_query(self, text):
-        return embed.invoke(text)
+        with self.trace.stage("embedding"):
+            return embed.invoke(text)
 
     def retrieve(self, text, scopes):
         if self.topic:
@@ -229,24 +228,14 @@ class ChatService:
                 if topic == self.topic
             ]
             text = " ".join([text, *dict.fromkeys(labels)])
-        with self.trace.stage("embedding"):
-            result = self.embed_query(text)
-        embed.validate(result)
-        with self.trace.stage("retrieval"), connect() as conn:
-            conn.execute("SET TRANSACTION READ ONLY")
-            groups = search_scopes(
-                conn,
+        with self.trace.stage("retrieval"):
+            return pipeline.hybrid(
+                self,
                 text,
-                result["embedding"],
-                scopes,
-                limit=rerank.window(self, scopes, 3),
+                pipeline.scoped(documents.markdown(scopes)),
+                limit=3,
+                already_redacted=True,
             )
-        corpus = load_chunks()
-        corpora = {
-            scope: [c for c in corpus if (c.plan_id, c.version) == scope]
-            for scope in scopes
-        }
-        return rerank.rerank(self, text, groups, corpora, 3)
 
 
 def unavailable():
@@ -923,70 +912,13 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
             )
         if not backend.enabled and not backend.local_enabled:
             raise unavailable()
-        corpus = load_chunks()
-        answer = public_rule(masked, scopes[0], corpus) if len(scopes) == 1 else None
-        route = "rule"
-        if answer is None and backend.enabled:
-            try:
-                question = backend.redact(masked)
-                if decision := guard(question):
-                    return decision
-                if resolve_plans(question, plans, compare_all=compare_all) != scopes:
-                    raise ClarificationRequired("Plan changed during masking")
-                groups = backend.retrieve(question, scopes)
-                # Refuse stale, partial or out-of-scope vector snapshots. Only
-                # the current public files can supply evidence to generation.
-                if set(groups) != set(scopes) or any(
-                    not group.ranked
-                    or any(
-                        c not in corpus or (c.plan_id, c.version) != scope
-                        for c in group.ranked + group.supporting
-                    )
-                    for scope, group in groups.items()
-                ):
-                    raise ModelError("Policy index needs a refresh")
-                with (
-                    backend.trace.stage("selection")
-                    if isinstance(backend, ChatService)
-                    else nullcontext()
-                ):
-                    answer = answer_from_evidence(backend.router, question, groups)
-                if answer.usage or answer.outcome == "generation_stopped":
-                    route = "generation"
-            except ClarificationRequired:
-                raise
-            except (
-                ModelError,
-                subprocess.SubprocessError,
-                OSError,
-                ValueError,
-                *chat_runtime.DB_ERRORS,
-            ) as exc:
-                logging.getLogger(__name__).warning(
-                    "Policy fallback (%s)", type(exc).__name__
-                )
-                if isinstance(backend, ChatService):
-                    backend.trace.fallback = type(exc).__name__
-                # Keep rejected model responses separate from transport failures.
-                # Only the latter fall back to local evidence.
-                answer = None
-        if answer is None:
-            route = "fallback" if backend.enabled else "local"
-            answer = local_answer(masked, scopes, corpus)
-        if answer.outcome == "clarification":
-            return ChatResponse(status="clarification", answer=answer.text, path=route)
-        if answer.abstained:
-            return ChatResponse(status="abstained", answer=answer.text, path=route)
-        if not answer.evidence or any(
-            (c.plan_id, c.version) not in scopes for c in answer.evidence
-        ):
-            raise unavailable()
-        return ChatResponse(
-            status="answered",
-            path=route,
-            answer=answer.text,
-            rows=list(answer.rows),
-            citations=[citation(c) for c in answer.evidence],
+        return answer_indices(
+            text,
+            masked,
+            documents.markdown(scopes),
+            backend,
+            plans=plans,
+            compare_all=compare_all,
         )
     except ClarificationRequired:
         return ChatResponse(
@@ -1073,14 +1005,158 @@ def bind_reference(text, ref, topic):
     return f"{label}: " + (f"{topic} — " if topic else "") + text
 
 
+def response_from_evidence(answer, route, sources, required=()):
+    if answer.outcome == "clarification" or answer.abstained:
+        return ChatResponse(
+            status="clarification"
+            if answer.outcome == "clarification"
+            else "abstained",
+            answer=answer.text,
+            path=route,
+        )
+    if {(c.plan_id, c.version) for c in answer.evidence} != set(sources):
+        raise unavailable()
+    extra = [c for c in required if c not in answer.evidence]
+    evidence = [*answer.evidence, *extra]
+    if any(c not in sources[c.plan_id, c.version].chunks for c in evidence):
+        raise unavailable()
+    return ChatResponse(
+        status="answered",
+        path=route,
+        answer=answer.text
+        + "".join(f"\n{c.citation} — {c.heading}: {c.text}" for c in extra),
+        rows=list(answer.rows),
+        citations=[citation(c) for c in evidence],
+    )
+
+
+def answer_indices(text, masked, indices, backend, *, plans=None, compare_all=False):
+    """One retrieval and selection boundary for all resolved public scopes."""
+    sources = pipeline.scoped(indices)
+    scopes = tuple(sources)
+    sections = plans is not None
+    if sections and len(scopes) == 1:
+        rule = public_rule(masked, scopes[0], indices[0].chunks)
+        if rule:
+            return response_from_evidence(rule, "rule", sources)
+    if not sections and document_rules.unresolved(masked, indices):
+        return ChatResponse(
+            status="clarification",
+            path="documents",
+            answer="Which benefit, limit or policy condition do you mean?",
+        )
+    route = "local" if sections else "documents"
+    required = ()
+    groups = None
+    select = (
+        backend.enabled
+        if sections
+        else getattr(backend, "document_selection", False) is True
+    )
+    try:
+        if not sections:
+            with backend.trace.stage("retrieval"):
+                groups = pipeline.retrieve(masked, sources, backend)
+            groups, required = pipeline.complete(masked, sources, groups)
+            if backend.trace.pdf_fallback is True:
+                route = "fallback"
+                select = False
+            if pipeline.exact_only(masked, groups) or any(
+                not g.ranked or document_rules.public_consent(masked, g.ranked)
+                for g in groups.values()
+            ):
+                select = False
+        if select:
+            question = backend.redact(masked)
+            if decision := guard(question):
+                return decision
+            if sections:
+                if resolve_plans(question, plans, compare_all=compare_all) != scopes:
+                    raise ClarificationRequired("Plan changed during masking")
+                groups = backend.retrieve(question, scopes)
+            pipeline.validate(groups, sources)
+            with (
+                backend.trace.stage("selection")
+                if isinstance(backend, ChatService)
+                else nullcontext()
+            ):
+                answer = answer_from_evidence(backend.router, question, groups)
+            route = (
+                "generation"
+                if not sections
+                or answer.usage
+                or answer.outcome == "generation_stopped"
+                else "rule"
+            )
+            return response_from_evidence(answer, route, sources, required)
+    except ClarificationRequired:
+        raise
+    except (
+        ModelError,
+        subprocess.SubprocessError,
+        OSError,
+        ValueError,
+        *chat_runtime.DB_ERRORS,
+    ) as exc:
+        logging.getLogger(__name__).warning("Policy fallback (%s)", type(exc).__name__)
+        if isinstance(backend, ChatService):
+            backend.trace.fallback = type(exc).__name__
+        route = "fallback"
+        groups = None
+    if groups is None:
+        groups = pipeline.offline(masked, sources, sections=sections)
+        if not sections:
+            groups, required = pipeline.complete(masked, sources, groups)
+    if any(not g.ranked for g in groups.values()):
+        return ChatResponse(
+            status="abstained",
+            path=route,
+            answer="I couldn’t verify that in the requested wording. You can raise a ticket.",
+        )
+    pipeline.validate(groups, sources)
+    if sections:
+        evidence = tuple(
+            dict.fromkeys(c for g in groups.values() for c in g.ranked + g.supporting)
+        )
+        return response_from_evidence(local.render(masked, evidence), route, sources)
+    primary = [g.ranked[0] for g in groups.values()]
+    evidence = []
+    for scope, group in groups.items():
+        chosen = [
+            group.ranked[0],
+            *(c for c in required if (c.plan_id, c.version) == scope),
+        ]
+        linked = {topic for hit in chosen for topic in hit.links}
+        evidence.extend(chosen)
+        evidence.extend(
+            c
+            for c in sources[scope].chunks
+            if c.topic in linked and c.applicable(masked)
+        )
+    evidence = list(dict.fromkeys(evidence))
+    intro = (
+        documents.comparison(text, primary)
+        if len(primary) > 1
+        else synthesis.summary(text, evidence)
+    )
+    return ChatResponse(
+        status="answered",
+        path=route,
+        answer="\n\n".join(
+            filter(
+                None,
+                [intro, *(f"{c.citation} — {c.heading}\n{c.text}" for c in evidence)],
+            )
+        ),
+        citations=[citation(c) for c in evidence],
+    )
+
+
 def document_answer(text, matches, backend):
     if decision := guard(text):
         return decision
     if not backend.local_enabled:
         raise unavailable()
-    evidence = []
-    primary = []
-    path_label = "documents"
     try:
         with (
             backend.trace.stage("index")
@@ -1088,89 +1164,7 @@ def document_answer(text, matches, backend):
             else nullcontext()
         ):
             query, indices = documents.scoped_indices(matches)
-        masked = public.mask_local(query)
-        if document_rules.unresolved(masked, indices):
-            return ChatResponse(
-                status="clarification",
-                path="documents",
-                answer="Which benefit, limit or policy condition do you mean?",
-            )
-        with (
-            backend.trace.stage("retrieval")
-            if isinstance(backend, ChatService)
-            else nullcontext()
-        ):
-            groups = pdf_vectors.retrieve_documents(masked, indices, backend)
-            completed = [
-                document_rules.complete(masked, index, hits)
-                for index, hits in zip(indices, groups, strict=True)
-            ]
-        groups = [hits for hits, _ in completed]
-        requirements = [rules for _, rules in completed]
-        if getattr(backend.trace, "pdf_fallback", False) is True:
-            path_label = "fallback"
-        if (
-            getattr(backend, "document_selection", False) is True
-            and path_label != "fallback"
-            and len(groups) == 1
-            and groups[0]
-            and " | " not in groups[0][0].text
-            and not document_rules.public_consent(masked, groups[0])
-        ):
-            hits = groups[0][: max(5, len(requirements[0]))]
-            linked = {topic for hit in hits for topic in hit.links}
-            support = tuple(
-                c
-                for c in indices[0].chunks
-                if c.topic in linked and c not in hits and c.applicable(masked)
-            )
-            scope = (hits[0].plan_id, hits[0].version)
-            try:
-                question = backend.redact(masked)
-                if decision := guard(question):
-                    return decision
-                with backend.trace.stage("selection"):
-                    selected = answer_from_evidence(
-                        backend.router,
-                        question,
-                        {scope: Evidence(tuple(hits), support)},
-                    )
-                extra = [
-                    c
-                    for c in requirements[0]
-                    if selected.outcome == "answered" and c not in selected.evidence
-                ]
-                return ChatResponse(
-                    status="abstained"
-                    if selected.abstained
-                    else "clarification"
-                    if selected.outcome == "clarification"
-                    else "answered",
-                    path="generation",
-                    answer=selected.text
-                    + "".join(f"\n{c.citation} — {c.heading}: {c.text}" for c in extra),
-                    citations=[citation(c) for c in (*selected.evidence, *extra)],
-                )
-            except (ModelError, OSError, ValueError) as exc:
-                logging.getLogger(__name__).warning(
-                    "Selection fallback (%s)", type(exc).__name__
-                )
-                path_label = "fallback"
-        for hits, index, rules in zip(groups, indices, requirements, strict=True):
-            if not hits:
-                return ChatResponse(
-                    status="abstained",
-                    path="documents",
-                    answer="I couldn’t verify that in the requested wording. You can raise a ticket.",
-                )
-            primary.append(hits[0])
-            evidence.append(hits[0])
-            evidence.extend(rules)
-            linked = {topic for hit in [hits[0], *rules] for topic in hit.links}
-            evidence.extend(
-                c for c in index.chunks if c.topic in linked and c.applicable(masked)
-            )
-        evidence = list(dict.fromkeys(evidence))
+        return answer_indices(text, public.mask_local(query), indices, backend)
     except documents.AmbiguousDocument:
         return ChatResponse(
             status="clarification",
@@ -1181,19 +1175,3 @@ def document_answer(text, matches, backend):
             "Document retrieval unavailable (%s)", type(exc).__name__
         )
         raise unavailable() from None
-    return ChatResponse(
-        status="answered",
-        path=path_label,
-        answer="\n\n".join(
-            filter(
-                None,
-                [
-                    documents.comparison(text, primary)
-                    if len(primary) > 1
-                    else synthesis.summary(text, evidence),
-                    *(f"{c.citation} — {c.heading}\n{c.text}" for c in evidence),
-                ],
-            )
-        ),
-        citations=[citation(c) for c in evidence],
-    )
