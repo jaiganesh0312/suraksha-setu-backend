@@ -622,3 +622,17 @@ The backend checks two limits per ten-minute window. A rejected limit check cons
 For local use leave `OTP_PROXY_SECRET` and `TRUSTED_CLIENT_IP_HEADER` unset. Next.js users share the higher peer allowance. Someone rotating email addresses could still exhaust it.
 
 For per-IP isolation set the same private `OTP_PROXY_SECRET` on both servers and set `TRUSTED_CLIENT_IP_HEADER` on Next.js to a single IP header overwritten by a trusted ingress. Block direct access to both application servers. With a secret configured, missing or invalid assertions use the stricter ten-request IP allowance against the connecting peer, so configure both servers together.
+
+### Persistent public document index
+
+Startup loads the configured public catalog before accepting traffic. Set
+`POLICY_INDEX_DIR` to a persistent, service-owned directory (default
+`.document-cache/`). Keep this directory outside the source catalog and
+restrict write access to trusted workers. Each source has one atomically
+replaced chunk file. The checksum covers the extraction format, source and
+sidecar revisions, and JSON payload. It detects corruption, not malicious edits.
+Workers rebuild search postings in memory and reuse extracted text across
+restarts. New or changed sources rebuild on first access. A read-only cache
+can still serve existing entries and falls back to in-memory extraction on
+misses. An invalid source can prevent startup. Validate new wordings before
+publishing them. Remove obsolete files for retired sources during maintenance.

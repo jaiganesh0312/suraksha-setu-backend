@@ -23,7 +23,7 @@ def clauses():
     if paths.keys() & {c.plan_id for c in load_chunks()}:
         raise ValueError("PDF product code overlaps the Setu catalog")
     for path in paths.values():
-        chunks = [c for c in documents.extract(path) if " | " not in c.text]
+        chunks = [c for c in documents.index(path).chunks if " | " not in c.text]
         if not chunks:
             raise ValueError(f"No prose in {path.name}")
         yield from chunks

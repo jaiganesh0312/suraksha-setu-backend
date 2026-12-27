@@ -11,6 +11,7 @@ class RetrievalSettings(BaseSettings):
         env_file=".env", env_prefix="POLICY_", extra="ignore"
     )
     pdf_dir: Path = Path(__file__).resolve().parents[3] / "files/all_policies"
+    index_dir: Path = Path(__file__).resolve().parents[2] / ".document-cache"
     min_cosine: float = Field(default=0.34, ge=0, le=1)
     hnsw: bool = False
 

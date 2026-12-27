@@ -5,9 +5,11 @@ import re
 import subprocess
 from collections import Counter, defaultdict
 from functools import lru_cache
+from threading import Lock
 
 from app.rag.vocabulary import normalize_terms
 
+from . import document_store
 from .chunk import PolicyChunk, load_chunks
 from .metadata import descriptor, parse
 from .revisions import check, revision
@@ -281,15 +283,25 @@ class Index:
         return hits
 
 
-@lru_cache(maxsize=16)
+_locks = [Lock() for _ in range(32)]
+
+
+@lru_cache(maxsize=128)
 def snapshot(path, expected):
-    result = Index(extract(path))
+    result = Index(document_store.load(path, expected, extract))
     check(path, expected)
     return result
 
 
 def index(path):
-    return snapshot(path, revision(path))
+    # Serialize cold builds for a source within a worker, including cache lookup.
+    with _locks[hash(path) % len(_locks)]:
+        return snapshot(path, revision(path))
+
+
+def preload():
+    for path in catalog().values():
+        index(path)
 
 
 def search(path, query):

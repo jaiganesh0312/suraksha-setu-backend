@@ -20,6 +20,7 @@ from app.db.chat import purge_expired
 from app.db.policies import close_pool
 from app.mcp_server.server import lifespan as mcp_lifespan
 from app.mcp_server.server import mcp_router
+from app.rag import documents
 
 
 async def sweep():
@@ -39,6 +40,7 @@ async def sweep():
 
 @asynccontextmanager
 async def lifespan(app):
+    await run_in_threadpool(documents.preload)
     app.state.chat_limiter = chat_limiter()
     async with mcp_lifespan(app):
         worker = asyncio.create_task(sweep())

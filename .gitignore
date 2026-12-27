@@ -17,3 +17,4 @@ htmlcov/
 
 # Local fictional model traces
 .diagnostics/
+.document-cache/
