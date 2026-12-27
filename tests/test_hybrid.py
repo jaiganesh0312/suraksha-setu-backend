@@ -81,3 +81,27 @@ def test_premium_wording_does_not_displace_patient_share(monkeypatch):
 
     assert sections("maternity ceiling and patient share?") == ["4.5", "2", "6"]
     assert "11" in sections("patient share and monthly premium?")
+
+
+def test_document_lexical_scope(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from app.rag import documents
+    from app.rag.metadata import manifest
+
+    monkeypatch.setattr(documents, "ROOT", tmp_path)
+    monkeypatch.setattr(documents.settings, "index_dir", tmp_path / "store")
+    path = tmp_path / "terms.md"
+    path.write_text("## 2. Dental\nCrowns are covered.")
+    manifest(path).write_text(
+        '{"plan_id":"CARE01","version":"2","plan_name":"Ocean Care","aliases":["Blue-Care"]}'
+    )
+    conn = Mock()
+    conn.execute.return_value = []
+    hybrid.lexical_chunks(
+        conn, "CARE01 Ocean_Care Blue Care childcare dental", ("CARE01", "2")
+    )
+    assert conn.execute.call_args.args[1][:3] == ("childcare OR dental", "CARE01", "2")
+    index = documents.index(path)
+    assert index.search("Blue Care dental") == index.search("dental") != []
+    assert not index.search("Ocean Care")

@@ -11,6 +11,7 @@ from app.rag.vocabulary import normalize_terms
 
 from . import document_store
 from .chunk import PolicyChunk, load_chunks, policy_scope, registry
+from .lexical import without_labels
 from .metadata import descriptor, parse
 from .revisions import check, revision
 from .settings import settings
@@ -224,6 +225,7 @@ def terms(text):
 class Index:
     def __init__(self, chunks):
         self.chunks = list(chunks)
+        self.labels = {c.plan_name for c in self.chunks}
         self.postings = defaultdict(dict)
         self.services = []
         for i, c in enumerate(self.chunks):
@@ -239,6 +241,7 @@ class Index:
                 )
 
     def search(self, question, limit=5):
+        question = without_labels(question, self.labels)
         # A named service can be the only shared term in a long question.
         # Preserve numeric constraints and avoid choosing between duplicate rows.
         if self.services and not any(ch.isdigit() for ch in question):
@@ -289,6 +292,8 @@ _locks = [Lock() for _ in range(32)]
 @lru_cache(maxsize=128)
 def snapshot(path, expected, topics_revision):
     result = Index(document_store.load(path, expected, extract))
+    if result.chunks:
+        result.labels.update(names_for(path, result.chunks[0].plan_id))
     check(path, expected)
     return result
 

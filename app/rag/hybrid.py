@@ -10,6 +10,7 @@ from app.rag.location import overseas
 from app.rag.resolver import resolve_plans, retrieve
 from app.rag.vocabulary import concepts, normalize_terms
 
+from .lexical import without_labels
 from .settings import settings
 
 MIN_COSINE = settings.min_cosine
@@ -25,9 +26,18 @@ SYNONYMS = {
 
 
 def lexical_chunks(conn, question, scope, synonyms=False):
-    text = question.casefold()
-    for name in {c.plan_name.casefold() for c in load_chunks()}:
-        text = text.replace(name, " ")
+    from . import documents
+    from .metadata import descriptor
+
+    labels = {c.plan_name for c in load_chunks() if (c.plan_id, c.version) == scope}
+    if not labels:
+        code, version = scope
+        path = documents.catalog().get(code)
+        if path:
+            spec = descriptor(path)
+            if not spec or spec.version == version:
+                labels.update(documents.names_for(path, code))
+    text = without_labels(question, labels).casefold()
     if synonyms:
         text += " " + " ".join(
             value for pattern, value in SYNONYMS.items() if re.search(pattern, text)
