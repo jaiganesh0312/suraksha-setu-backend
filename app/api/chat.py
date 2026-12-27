@@ -349,7 +349,10 @@ def handle_chat(body, request, credentials, response, backend):
         pdf_matches = documents.identify(text)
     if pdf_matches and document_rules.public_coordination(pdf_matches[0][1]):
         text = re.sub(
-            r"\banother policy\b", "a second policy", text, flags=re.IGNORECASE
+            r"\banother (?:insurance )?policy\b",
+            "a second policy",
+            text,
+            flags=re.IGNORECASE,
         )
         pdf_matches = documents.identify(text)
     trace = request.state.trace

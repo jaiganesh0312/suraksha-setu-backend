@@ -1,0 +1,10 @@
+{
+ "medical":[
+ ["Optima Secure: What does network provider mean?",{"HEALTH/p6-L36":"enlisted"}],
+ ["Optima Secure: Can renewal be denied just for making a claim last year?",{"HEALTH/p38-L3":"preceding policy years"}],
+ ["Optima Secure: How many days of pre-hospitalization expenses can be considered?",{"HEALTH/p13-L3":"60 days"}]],
+ "motor":[
+ ["Auto Secure: Does alcohol affect owner driver compensation after a crash?",{"AUTO/p2-L15":"intoxicating liquor"}],
+ ["Auto Secure: What counts as a valid renewal receipt?",{"AUTO/p5-L25":"authorized official"}],
+ ["Auto Secure: Is there a cap on total compensation for more than one injury from the same occurrence?",{"AUTO/p2-L15":"aggregate exceed"}]]
+}

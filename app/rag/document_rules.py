@@ -63,6 +63,12 @@ def public_renewal_terms(question):
 
 def public_coordination(question):
     """Disambiguate a generic second policy without allowing account requests."""
+    if re.fullmatch(
+        r"[ :]*how does contribution work (?:if|when) another (?:insurance )?policy "
+        r"covers the same (?:liability|loss|risk)[?.! ]*",
+        question.casefold(),
+    ):
+        return True
     return (
         re.fullmatch(
             r"[ :]*can (?:the )?(?:outstanding |unpaid |remaining )?(?:balance|remainder) "
@@ -107,7 +113,10 @@ def glossary(question, index):
             or not chunk.applicable(question)
         ):
             continue
-        label = heading_phrase(chunk.heading)
+        # Numbered glossary transcripts may retain the definition on the
+        # same line as its title, including a page locator in the heading.
+        printed = re.match(r"Def\. +\d+\. +(.+?) means ", chunk.text, re.IGNORECASE)
+        label = heading_phrase(printed[1] if printed else chunk.heading)
         if label.strip() and label in phrase:
             matches.setdefault(label, []).append(chunk)
     # Remove only matched spans. A shorter label may also be requested
@@ -222,6 +231,30 @@ def focus_exclusions(question, rules, hits):
     ]
 
 
+def regional_hits(question, hits):
+    """Swap competing inside/outside variants only for the same named rule."""
+    if len(hits) < 2 or re.search(
+        r"\b(?:outside|abroad|overseas|international)\b", question, re.IGNORECASE
+    ):
+        return hits
+    domestic = {}
+    foreign = {}
+    for c in hits:
+        title = c.heading.casefold().removeprefix(c.section.casefold()).strip()
+        title = re.sub(r"^\d+(?:\.\d+)*[.)]?\s*", "", title)
+        match = re.fullmatch(r"(.+?) (in|within|outside) ([a-z ]+)", title)
+        if not match or not re.search(
+            r"\b(?:in|within) " + re.escape(match[3]) + r"\b", question.casefold()
+        ):
+            continue
+        key = (c.plan_id, c.version, match[1], match[3])
+        if match[2] == "outside":
+            foreign[c] = key
+        else:
+            domestic[key] = c
+    return list(dict.fromkeys(domestic.get(foreign.get(c), c) for c in hits))
+
+
 def complete(question, index, hits):
     """Keep exact table constraints. For prose, put each requested rule first."""
     if not any(ch.isdigit() for ch in question):
@@ -240,6 +273,7 @@ def complete(question, index, hits):
                 for c in index.chunks
             ):
                 hits = entries
+    hits = regional_hits(question, hits)
     schedule = hits and hits[0].text.startswith("Item |")
     rules = requested(question, index)
     hits = focus_exclusions(question, rules, hits)

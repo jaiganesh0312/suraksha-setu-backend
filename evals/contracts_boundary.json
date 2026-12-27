@@ -1,0 +1,12 @@
+{
+ "medical":[
+ ["Optima Secure: What is the definition of day care treatment?",{"HEALTH/p4-L7":"Anaesthesia"}],
+ ["Optima Secure: Are accidents an exception to the initial waiting period for illness?",{"HEALTH/p32-L17":"accident"}],
+ ["Optima Secure: Does the annexure list surgical drill under procedure charges?",{"HEALTH/p60-L1":"SURGICAL DRILL"}],
+ ["Optima Secure: How do I apply for a cashless claim within India through the network provider?",{"HEALTH/p49-L9":"Network Provider"}]],
+ "motor":[
+ ["Auto Secure: Are nominee details mandatory on the proposal?",{"AUTO/p3-L29":"mandatory"}],
+ ["Auto Secure: Does a tanker carrying hazardous chemicals need a spark arrester?",{"AUTO/p5-L52":"spark arrester"}],
+ ["Auto Secure: How does contribution work if another insurance policy covers the same liability?",{"AUTO/p4-L66":"ratable proportion"}],
+ ["Auto Secure: Is intentional self injury excluded from owner driver compensation?",{"AUTO/p2-L15":"intentional self injury"}]]
+}

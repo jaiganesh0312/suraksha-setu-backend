@@ -1,0 +1,14 @@
+{
+ "medical":[
+ ["Optima Secure: What is the notification deadline for an emergency admission if discharge happens the same day?",{"HEALTH/p49-L1":"24 hours"}],
+ ["Optima Secure: Do I get a separate reimbursement deadline for post-hospitalization bills?",{"HEALTH/p50-L27":"15 days"}],
+ ["Optima Secure: How much time do I have for a free look after receiving the document?",{"HEALTH/p37-L25":"thirty days"}],
+ ["Optima Secure: How far in advance must I request migration to a different plan with the same company?",{"HEALTH/p38-L27":"atleast 30"}],
+ ["Optima Secure: Is inpatient Ayurveda included under AYUSH treatment?",{"HEALTH/p12-L35":"Ayurveda"}]],
+ "motor":[
+ ["Auto Secure: Is there compensation for losing the sight of one eye?",{"AUTO/p2-L15":"50%"}],
+ ["Auto Secure: Can the premium rate change at renewal?",{"AUTO/p5-L25":"premium rate"}],
+ ["Auto Secure: What information should I keep handy when calling the call centre about a loss?",{"AUTO/p5-L8":"Location of loss"}],
+ ["Auto Secure: Is late proof fatal if it was not reasonably possible to supply the evidence on time?",{"AUTO/p5-L37":"reasonably possible"}],
+ ["Auto Secure: How much notice must the insurer give for cancellation due to established fraud?",{"AUTO/p4-L3":"seven days"}]]
+}

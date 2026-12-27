@@ -121,7 +121,7 @@ def asks_definition(question):
 
 
 def definition(chunk):
-    return " means " in chunk.text.casefold()
+    return chunk.is_definition
 
 
 def rerank_document(question, ranked, corpus):

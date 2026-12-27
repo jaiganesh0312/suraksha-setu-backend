@@ -150,7 +150,15 @@ if __name__ == "__main__":
             f"--{name}", action="store_const", dest="suite", const=f"pdf_{name}.json"
         )
     suite.add_argument("--public", choices=("main", "extended", "holdout", "confirm"))
+    suite.add_argument(
+        "--contracts", choices=("main", "holdout", "boundary", "confirm", "variants")
+    )
     args = parser.parse_args()
+    if args.contracts:
+        from evals import full_contracts
+
+        full_contracts.check_catalog(documents.catalog())
+        args.suite = f"contracts_{args.contracts}.json"
     if args.public:
         from evals.public_wordings import check_catalog
 

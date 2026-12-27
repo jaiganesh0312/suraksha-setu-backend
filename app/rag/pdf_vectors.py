@@ -136,11 +136,19 @@ def main():
         default=embed.CACHE,
         help="Separate vector cache for an isolated document catalog",
     )
+    parser.add_argument(
+        "--interval",
+        type=float,
+        default=0,
+        help="Seconds to wait between missing Titan embeddings",
+    )
     args = parser.parse_args()
     cache = args.cache_dir.resolve()
     chunks = list(clauses())
     if not args.import_cache:
-        embed.build(chunks, directory=cache, limit=args.max_calls)
+        embed.build(
+            chunks, directory=cache, limit=args.max_calls, interval=args.interval
+        )
         return
     rows = policies.cached_rows(chunks, cache / "vectors.sqlite3")
     with policies.connect() as conn, conn.transaction():

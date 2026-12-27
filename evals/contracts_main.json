@@ -1,0 +1,16 @@
+{
+ "medical":[
+ ["Optima Secure: How early do I need to give notice for a planned hospitalization?",{"HEALTH/p49-L1":"48 hours"}],
+ ["Optima Secure: What is the deadline for submitting reimbursement documents after discharge?",{"HEALTH/p50-L27":"30 days"}],
+ ["Optima Secure: Can I use the free look period when renewing?",{"HEALTH/p37-L25":"renewals"}],
+ ["Optima Secure: How soon before renewal do I apply for portability to a different insurer?",{"HEALTH/p38-L19":"60 days"}],
+ ["Optima Secure: How do I change my nomination and when does the change take effect?",{"HEALTH/p41-L1":"endorsement"}],
+ ["Optima Secure: Does the moratorium period include time from migration?",{"HEALTH/p36-L33":"sixty continuous months"}]],
+ "motor":[
+ ["Auto Secure: If I sell my car does the personal accident cover transfer to the buyer?",{"AUTO/p4-L74":"new"}],
+ ["Auto Secure: Do I need to hold a valid driving license at the time of the accident?",{"AUTO/p2-L15":"driving license"}],
+ ["Auto Secure: Must the company send me a renewal reminder?",{"AUTO/p5-L25":"notice"}],
+ ["Auto Secure: How soon should I give notice of a potential loss?",{"AUTO/p5-L8":"immediately"}],
+ ["Auto Secure: What happens to the cover if the sole insured dies?",{"AUTO/p5-L37":"lapse immediately"}],
+ ["Auto Secure: Does the insurer pay interest if claim settlement takes too long?",{"AUTO/p5-L37":"bank"}]]
+}

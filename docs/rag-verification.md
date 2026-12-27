@@ -514,3 +514,74 @@ uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --import-cache
 uv run python -m evals.pdf_independent --public confirm
 uv run python -m evals.pdf_independent --public confirm --live
 ```
+
+## Full contracts from two insurers
+
+The isolated benchmark processes the complete PDFs linked below. It uses
+fictional customer questions and keeps insurer files, transcripts and
+embeddings outside the repository and production catalog.
+
+| Public wording | PDF pages | Body lines | Titan vectors |
+| --- | ---: | ---: | ---: |
+| [HDFC ERGO my: Optima Secure](https://customer-portal-assets.hdfcergo.com/documents/PolicyWordings_myOptimaSecure-318158523271.pdf) | 69 | 3,019 | 162 |
+| [Tata AIG Auto Secure compulsory personal accident for owner-drivers](https://www.tataaig.com/s3/Auto_Secure_Compulsory_Personal_Accident_Owner_Driver_Base_Policy_Wording_2e4af18337.pdf) | 11 | 751 | 21 |
+
+The benchmark pins PDF and Poppler raw-text hashes. It checks every page
+number and UIN, removes repeating mastheads, masks contact patterns and
+retains the nonempty body lines in order, including annexures. The HDFC
+landscape appendix has a different masthead. Reviewed boundaries and
+numbered definitions allow clauses to continue across pages. A locator
+such as p13-L3 means page 13, third body line after the masthead. A
+separate comparison of all parsed passages with the masked body streams
+matched 3,770 lines. PostgreSQL import verified 183 embeddings, with
+49,212 input tokens in the Titan cache.
+
+### Results
+
+| Set | First offline | First AWS-enabled | Follow-up |
+| --- | ---: | ---: | --- |
+| main | 9/12 | 12/12 | Full rerun passed both modes after glossary and local routing changes |
+| holdout | 9/10 | 10/10 | Narrowed migration labels after a broad label interfered with moratorium questions |
+| boundary | 5/8 | 7/8 | Fixed glossary lookup, regional procedures and public contribution routing |
+| confirm | 5/6 | 6/6 | Scoped two expense amendments to the named Lite variant |
+| variants | 6/6 | 6/6 | Fresh after changes, no extra citations or fallbacks |
+
+The final offline run passed all 42 questions. Live rechecks after the
+initial suites targeted affected questions. The last six used Comprehend,
+Titan and Bedrock Converse on every turn. A live domestic cashless-care
+recheck dropped the foreign procedure but still included three additional
+in-policy references, including home care. The scorer checks the expected
+passage, anchor, exact excerpt, version and plan. Extra in-plan references
+are reported separately. A passing score does not establish minimal
+citations or correctness of an individual claim decision.
+
+The two PDFs have text layers. Reviewed line boundaries, routing labels
+and variant annotations are specific to these editions. The benchmark
+does not establish zero-configuration ingestion, OCR quality, faithful
+reconstruction of every multi-column benefit table or comprehensive
+variant handling. Poppler can concatenate words and flatten columns.
+
+### Reproduction
+
+Save the PDFs as `health.pdf` and `auto.pdf` in a fresh directory and
+set `work` to that absolute path. Use isolated seeded test databases
+with pgvector and Redis as above. Run preparation once. Titan generation
+and live evaluation incur charges. Two service interruptions occurred
+during embedding. Rerunning with the same cache resumed the missing inputs.
+The interval paces submissions without automatic retries.
+
+```bash
+uv run python -m evals.full_contracts "$work"
+export POLICY_PDF_DIR="$work/catalog"
+export POLICY_HNSW=1
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --max-calls 183 --interval 1.2
+```
+
+Repeat the following in a fresh test database for each suite to separate
+guest limits. Replace variants with main, holdout, boundary or confirm.
+
+```bash
+uv run python -m app.rag.pdf_vectors --cache-dir "$work/vectors" --import-cache
+uv run python -m evals.pdf_independent --contracts variants
+uv run python -m evals.pdf_independent --contracts variants --live
+```

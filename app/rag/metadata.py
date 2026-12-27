@@ -23,6 +23,9 @@ class Source(BaseModel):
     headings: dict[str, str] = Field(
         default_factory=dict, description="Exact heading text to public section ID"
     )
+    variants: dict[str, list[str]] = Field(
+        default_factory=dict, description="Section ID to applicable named variants"
+    )
     search_phrases: dict[str, list[str]] = Field(
         default_factory=dict,
         description="Section ID to local search phrases, excluded from evidence",
@@ -34,7 +37,7 @@ class Source(BaseModel):
     skip_pages: set[int] = Field(default_factory=set)
     ignore_lines: set[str] = Field(default_factory=set)
 
-    @field_validator("search_phrases")
+    @field_validator("search_phrases", "variants")
     @classmethod
     def valid_phrases(cls, values):
         for phrases in values.values():
@@ -114,6 +117,7 @@ def parse(source, path, raw):
                     else ""
                 ),
                 topic_override=source.topics.get(section),
+                variants=tuple(source.variants.get(section, ())),
                 search_phrases=tuple(source.search_phrases.get(section, ())),
                 links=tuple(source.related.get(source.topics.get(section), ())),
             )
@@ -177,7 +181,8 @@ def parse(source, path, raw):
                 body.append(line)
     yield from emit()
     if (
-        source.search_phrases.keys() - counts.keys()
+        source.variants.keys() - counts.keys()
+        or source.search_phrases.keys() - counts.keys()
         or source.topics.keys() - counts.keys()
         or source.related.keys() - set(source.topics.values())
         or any(

@@ -35,6 +35,7 @@ class PolicyChunk:
     topic_override: str | None = field(default=None, compare=False)
     links: tuple[str, ...] = field(default=(), compare=False)
     row_label: str = field(default="", compare=False)
+    variants: tuple[str, ...] = field(default=(), compare=False)
     search_phrases: tuple[str, ...] = field(default=(), compare=False)
 
     @property
@@ -44,6 +45,13 @@ class PolicyChunk:
             or METADATA["topics"].get(self.heading)
             or TOPIC_LABELS.get(self.heading.casefold())
         )
+
+    @property
+    def is_definition(self):
+        # A glossary entry starts with a term and its defining verb.
+        # Occurrences deep in policy prose can instead be nouns.
+        lead, verb, _ = self.text.casefold().partition(" means ")
+        return bool(verb and 0 < len(lead.split()) <= 12)
 
     @property
     def geographic_exclusion(self):
@@ -57,6 +65,11 @@ class PolicyChunk:
         return self.links or METADATA["related"].get(self.topic, ())
 
     def applicable(self, question):
+        if self.variants and not any(
+            re.search(r"\b" + re.escape(label) + r"\b", question, re.IGNORECASE)
+            for label in self.variants
+        ):
+            return False
         markers = set(METADATA["illustration_headings"])
         if self.topic == "illustration" or markers.intersection(
             self.heading.casefold().split()

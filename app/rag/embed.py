@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import sqlite3
+import time
 
 from .chunk import POLICIES, load_chunks
 
@@ -51,11 +52,15 @@ def validate(result):
     return result["inputTextTokenCount"]
 
 
-def build(chunks, directory=CACHE, limit=0):
-    return build_texts([c.embedding_text for c in chunks], directory, limit)
+def build(chunks, directory=CACHE, limit=0, *, interval=0):
+    return build_texts(
+        [c.embedding_text for c in chunks], directory, limit, interval=interval
+    )
 
 
-def build_texts(texts, directory, limit=0):
+def build_texts(texts, directory, limit=0, *, interval=0):
+    if not math.isfinite(interval) or interval < 0:
+        raise ValueError("Expected a nonnegative finite embedding interval")
     directory.mkdir(parents=True, exist_ok=True)
     db = sqlite3.connect(directory / "vectors.sqlite3")
     try:
@@ -82,6 +87,9 @@ def build_texts(texts, directory, limit=0):
         if len(missing) > limit:
             raise ValueError("Missing vectors exceed approved call limit")
         for i, (digest, text) in enumerate(missing, 1):
+            # Wait outside the write transaction and never retry a paid request.
+            if interval and i > 1:
+                time.sleep(interval)
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 if db.execute("SELECT 1 FROM vectors WHERE id=?", (digest,)).fetchone():

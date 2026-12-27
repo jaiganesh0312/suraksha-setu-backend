@@ -232,7 +232,7 @@ class Index:
             body = terms(c.text)
             for word in title | body:
                 self.postings[word][i] = (1.8 if word in title else 1) * (
-                    0.55 if " means " in c.text else 1
+                    0.55 if c.is_definition else 1
                 )
 
     def search(self, question, limit=5):

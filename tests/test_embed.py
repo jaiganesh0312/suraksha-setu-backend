@@ -28,3 +28,18 @@ def test_reuse_and_resume(tmp_path, monkeypatch):
 def test_invalid_vector(vector):
     with pytest.raises(ValueError):
         embed.validate({"embedding": vector})
+
+
+def test_pacing_between_missing_inputs_only(tmp_path, monkeypatch):
+    result = {"embedding": [1.0] + [0.0] * 1023, "inputTextTokenCount": 30}
+    sleep = Mock()
+    invoke = Mock(return_value=result)
+    monkeypatch.setattr(embed.time, "sleep", sleep)
+    monkeypatch.setattr(embed, "invoke", invoke)
+    for bad in (-1, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            embed.build_texts(["x"], tmp_path, 1, interval=bad)
+    for _ in range(2):
+        embed.build_texts(["a", "b", "a"], tmp_path, 2, interval=0.6)
+    sleep.assert_called_once_with(0.6)
+    assert invoke.call_count == 2

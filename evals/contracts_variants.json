@@ -1,0 +1,10 @@
+{
+ "medical":[
+ ["Optima Secure: What is the default post-hospitalization expenses period after discharge?",{"HEALTH/p13-L9":"180 days"}],
+ ["Optima Secure: For Optima Lite, what is the modified pre-hospitalization expenses period?",{"HEALTH/p27-L29":"30 days"}],
+ ["Optima Secure: For Optima Lite, what is the modified post-hospitalization expenses window?",{"HEALTH/p28-L6":"60 days"}]],
+ "motor":[
+ ["Auto Secure: Is an owner travelling as a co-driver included?",{"AUTO/p2-L15":"co-driver"}],
+ ["Auto Secure: If a claim is settled late, how is the interest rate calculated?",{"AUTO/p5-L37":"2%"}],
+ ["Auto Secure: What does the policy say about the geographical area for accidental loss?",{"AUTO/p2-L67":"India"}]]
+}
