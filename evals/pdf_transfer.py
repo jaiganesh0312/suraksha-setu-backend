@@ -38,13 +38,17 @@ def rankings(index, rows, query, vector):
     return {"lexical": words, "dense": [c for c, _ in dense], "hybrid": result.ranked}
 
 
-def evaluate():
+def transfer():
     selected = [
         r for r in cases() if r["question"].partition(" in Setu ")[0] in TARGETS
     ]
     queries = [(r["question"], unit(v)) for r, v in cached_queries(selected)]
     if {q.partition(" in Setu ")[0] for q, _ in queries} != TARGETS.keys():
         raise ValueError("Incomplete transfer query set")
+    evaluate(queries, TARGETS)
+
+
+def evaluate(queries, targets):
     hits = Counter()
     misses = Counter()
     total = skipped = 0
@@ -54,7 +58,7 @@ def evaluate():
         rows = [(c, unit(v)) for c, _, v in cached_rows(prose)]
         for query, vector in queries:
             groups = rankings(index, rows, query, vector)
-            target = TARGETS[query.partition(" in Setu ")[0]]
+            target = targets[query.partition(" in Setu ")[0]]
             if not any(c.heading == target for c in prose):
                 skipped += 1
                 continue
@@ -74,4 +78,4 @@ def evaluate():
 
 
 if __name__ == "__main__":
-    evaluate()
+    transfer()

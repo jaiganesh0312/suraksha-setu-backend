@@ -87,3 +87,16 @@ ranked the target first 144 times. Dense and hybrid each ranked it first 131
 times. All 13 misses for each method involved pre-existing diseases. All
 three methods returned the target in the first five for every eligible pair.
 Keep separate evaluation questions for validating any ranking changes.
+
+### Fresh synthetic questions
+
+Run `uv run python -m evals.pdf_probes` offline after populating the query
+cache with `uv run python -m evals.pdf_probes --max-calls 6` (paid Titan).
+Six fresh questions used 83 input tokens. Replaying cached vectors reproduced
+the results. The same forced-scope and heading limitations apply as above.
+Two pairs lacked target headings. Across 58 eligible pairs, lexical ranked
+the reference first in 19 and within five in 28. Dense scored 27 and 48,
+and hybrid scored 27 and 46 respectively. Hybrid missed first place on all
+co-payment and post-discharge probes and 12 of 20 existing-condition pairs.
+This measures heading retrieval only. Inspect alternative valid evidence
+before interpreting misses as incorrect answers.
