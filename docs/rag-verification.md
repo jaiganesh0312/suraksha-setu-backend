@@ -129,3 +129,53 @@ After prompt changes and tightening checks for extraneous references, all
 five returned the expected plan, section, condition and complete excerpt.
 The cases were used during debugging. This smoke test provides limited
 coverage and model responses can vary.
+
+### Independent HTTP evaluation across ten policies
+
+Application revision `f732476`. The 25 synthetic questions and references in
+`evals/pdf_independent.json` were frozen before running either mode
+(SHA-256 `12acbe2fbc3058ee27c597ce6795bb278bbd9b7d98cfe38cef7b1bd31beec002`).
+The questions were written from the policy texts and include topics previously
+tested. This is a new question set, not an external audit or an unseen corpus.
+No application tuning took place during the evaluation.
+
+Run `uv run python -m evals.pdf_independent` for the offline baseline.
+Add `--live` for paid AWS evaluation with a seeded isolated database and
+imported PDF vectors. Both use a fresh local response cache and disable the
+optional intent classifier. Only the question goes to the HTTP endpoint.
+The command reports misses without treating them as infrastructure errors.
+
+| Category | Offline | AWS enabled |
+| --- | ---: | ---: |
+| Ambiguous standalone questions | 6/10 | 8/10 |
+| Competing clauses and exceptions | 0/10 | 7/10 |
+| Two- and three-product comparisons | 5/5 | 5/5 |
+| Overall | 11/25 | 20/25 |
+
+Ambiguity requires clarification or abstention without citations. All eight
+live successes were abstentions. Other cases require an answered status,
+the expected plans and clauses, exact versioned source excerpts and the
+complete requested excerpts in the answer. This checks evidence coverage,
+not the correctness of every inference or the clarity of the explanation.
+A first scorer version omitted schedule rows from the source inventory.
+After including tables, the offline suite and all four affected live-mode
+cases were replayed. Those four were local routes with AWS blocked on replay.
+
+The live run made 20 Comprehend PII requests, 20 Titan embedding requests
+and 11 Bedrock Converse requests. Comparisons used deterministic rendering,
+with two vector lookups and three local schedule lookups. No wrong-plan
+citations were observed. Case numbers follow the order within each category.
+
+| Live miss | Observed behavior |
+| --- | --- |
+| Ambiguous 3, GRP09 | Chose section 14 without knowing what “the other one” meant. |
+| Ambiguous 5, MAT04 | Returned both hospitalisation clauses without a referent. |
+| Conflict 1, AAR01 | Included the initial wait but missed the cataract accident exception. |
+| Conflict 4, KUT02 | Abstained on the general and hernia waiting periods. |
+| Conflict 6, MDH07 | Returned the schedule and prior illness wait but missed the specified disease wait. |
+
+Offline, ambiguous cases 3, 5, 6 and 9 received answers. Conflict cases
+4, 5 and 7 abstained and the other seven lacked required evidence.
+Prioritize clarification for missing context and evidence retrieval for
+each part of a question. Keep this set as a regression benchmark once used
+for fixes and reserve fresh cases for the next independent measurement.

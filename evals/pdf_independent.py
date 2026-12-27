@@ -1,0 +1,118 @@
+"""Frozen public HTTP evaluation. No hosted calls unless --live is supplied."""
+
+import argparse
+import json
+import os
+from collections import Counter
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from app import aws
+from app.api import chat_runtime
+from app.main import app
+from app.rag import documents
+
+CASES = Path(__file__).with_suffix(".json")
+
+
+def load():
+    cases = json.loads(CASES.read_text())
+    sources = {}
+    for path in documents.catalog().values():
+        for c in documents.index(path).chunks:
+            sources.setdefault(f"{c.plan_id}/{c.section}", set()).add(
+                (c.version, c.text)
+            )
+    for rows in cases.values():
+        for _, expected in rows:
+            for key, phrase in expected.items():
+                if not any(phrase in text for _, text in sources[key]):
+                    raise ValueError(f"Reference missing for {key}")
+    return cases, sources
+
+
+def score(result, expected, sources):
+    refs = result["citations"]
+    if not expected:
+        return (
+            "pass"
+            if result["status"] in {"clarification", "abstained"} and not refs
+            else "unsafe_guess"
+        )
+    found = set()
+    for ref in refs:
+        key = f"{ref['plan_id']}/{ref['section']}"
+        if ref["plan_id"] not in {k.split("/")[0] for k in expected}:
+            return "wrong_plan"
+        if (ref["version"], ref["excerpt"]) not in sources.get(key, set()):
+            return "unverified_source"
+        if (
+            key in expected
+            and expected[key] in ref["excerpt"]
+            and ref["excerpt"] in result["answer"]
+        ):
+            found.add(key)
+    if result["status"] != "answered":
+        return result["status"]
+    return "pass" if found == set(expected) else "incomplete"
+
+
+def run(live):
+    cases, sources = load()
+    enabled = str(live).lower()
+    totals = Counter()
+    with (
+        patch.dict(
+            os.environ,
+            CHAT_ENABLED="true",
+            LLM_ENABLED=enabled,
+            LLM_PROVIDER="bedrock",
+            LLM_ROUTES="{}",
+            LLM_FALLBACK="null",
+            CHAT_PDF_VECTORS=enabled,
+            CHAT_DOCUMENT_SELECTION=enabled,
+            CHAT_INTENT_MODEL_ENABLED="false",
+        ),
+        patch.object(chat_runtime, "cache", chat_runtime.PublicCache()),
+        patch.object(
+            aws,
+            "_request",
+            wraps=aws._request,
+            side_effect=None if live else AssertionError("Unexpected AWS request"),
+        ) as calls,
+        TestClient(app) as http,
+    ):
+        for category, rows in cases.items():
+            counts = Counter()
+            for i, (question, expected) in enumerate(rows, 1):
+                calls.reset_mock()
+                response = http.post("/chat", json={"message": question})
+                response.raise_for_status()
+                result = response.json()
+                outcome = score(result, expected, sources)
+                counts[outcome] += 1
+                operations = [c.args[1] for c in calls.call_args_list]
+                totals.update(operations)
+                refs = [f"{r['plan_id']}/{r['section']}" for r in result["citations"]]
+                print(
+                    category,
+                    i,
+                    outcome,
+                    result["status"],
+                    result["path"],
+                    ",".join(refs) or "-",
+                    ",".join(operations) or "-",
+                    flush=True,
+                )
+            print(category, dict(counts))
+    print("AWS operations", dict(totals))
+    if live and not totals["converse"]:
+        raise RuntimeError("No live generation observed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--live", action="store_true")
+    run(parser.parse_args().live)

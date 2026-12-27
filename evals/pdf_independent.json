@@ -1,0 +1,33 @@
+{
+  "ambiguous": [
+    ["AAR01: When does it stop?", {}],
+    ["GBH05: What figure goes in that box?", {}],
+    ["GRP09: Is the other one included too?", {}],
+    ["KUT02: Which deadline applies to this?", {}],
+    ["MAT04: Is that before or after?", {}],
+    ["MDH07: How many months for that one?", {}],
+    ["NAR08: Would they pay for both of those?", {}],
+    ["PRM10: Can I use that limit again?", {}],
+    ["SUP06: What is the percentage for it?", {}],
+    ["VAR03: Which of those rules wins?", {}]
+  ],
+  "conflict": [
+    ["AAR01: Does the initial illness waiting period also delay an accident claim, and what happens to the cataract waiting period if an accident caused it?", {"AAR01/4.1":"day one","AAR01/4.3":"unless caused by an Accident"}],
+    ["GBH05: Does the moratorium protect established fraud and what happens to amounts paid against false documents?", {"GBH05/8.7":"except for established fraud","GBH05/9.3":"must be repaid"}],
+    ["GRP09: For a member enrolled on time distinguish the initial waiting period from the wait for pre-existing diseases.", {"GRP09/4.1":"enrolled on time","GRP09/4.2":"first day"}],
+    ["KUT02: Is the ordinary initial illness wait the only one for a non-accidental hernia or is there a separate procedure wait?", {"KUT02/4.1":"30 days","KUT02/4.3":"24 months"}],
+    ["MAT04: Do planned and emergency admissions have the same notice deadline? Give both.", {"MAT04/7.1":"24 hours"}],
+    ["MDH07: Contrast the waiting period for pre-existing disease with the specified disease wait for cataract.", {"MDH07/4.2":"3 months","MDH07/4.3":"12 months"}],
+    ["NAR08: After the moratorium ends, explain the fraud exception and whether false documents can lead to recovery of money already paid.", {"NAR08/8.7":"60 continuous months","NAR08/9.3":"must be repaid"}],
+    ["PRM10: Is the post-hospitalisation benefit window also the deadline to submit post-hospitalisation bills? State both periods.", {"PRM10/3.3":"180 days","PRM10/7.3":"15 days"}],
+    ["SUP06: Compare the accident exception to the initial waiting period with the accident exception for specified procedures.", {"SUP06/4.1":"day one","SUP06/4.3":"unless caused by an Accident"}],
+    ["VAR03: Does the age-based co-payment replace the additional zone co-payment when treatment moves from Zone B to Zone A? Include the accident exception.", {"VAR03/6.1":"60 years","VAR03/6.4":"except for Accidents"}]
+  ],
+  "comparison": [
+    ["Compare AAR01 and PRM10 for the maximum emergency road ambulance benefit per hospitalisation.", {"AAR01/3.4":"1,500","PRM10/3.4":"10,000"}],
+    ["Compare GBH05 with GRP09 on when pre-existing diseases become payable.", {"GBH05/4.2":"48 months","GRP09/4.2":"first day"}],
+    ["Compare the co-payment age thresholds and percentages for KUT02 and MAT04.", {"KUT02/6.1":"61 years","MAT04/6.1":"36 years"}],
+    ["Compare MDH07 and NAR08 for the exclusion period on pre-existing diseases.", {"MDH07/4.2":"3 months","NAR08/4.2":"36 months"}],
+    ["Compare the standard claim co-payment terms of SUP06, VAR03 and AAR01.", {"SUP06/6.1":"nil","VAR03/6.1":"60 years","AAR01/6.1":"20%"}]
+  ]
+}
