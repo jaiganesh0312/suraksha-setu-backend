@@ -1,4 +1,4 @@
-"""Optional Titan reranking of PDF clauses, with a cache-only default."""
+"""Plan-scoped hybrid retrieval and public document ingestion, with a cache-only default."""
 
 import argparse
 import logging
@@ -10,7 +10,7 @@ from app.db import policies
 from app.llm.router import ModelError
 from app.rag import documents, embed
 from app.rag.chunk import load_chunks
-from app.rag.hybrid import fuse
+from app.rag.hybrid import combine, search_scopes
 
 log = logging.getLogger(__name__)
 
@@ -30,50 +30,80 @@ def clauses():
 
 def ready(conn, candidates):
     """Require exact source hashes before making a paid query."""
+    if not candidates:
+        return False
     first = candidates[0]
-    keys = {embed.key(c.embedding_text) for c in candidates}
+    keys = {
+        (c.section, c.part, c.source, embed.key(c.embedding_text)) for c in candidates
+    }
     rows = conn.execute(
-        """SELECT cache_key FROM chunks
-           WHERE plan_id=%s AND version=%s AND model=%s AND source=%s
-           AND cache_key=ANY(%s)""",
-        (first.plan_id, first.version, embed.MODEL, first.source, list(keys)),
+        """SELECT section,part,source,cache_key FROM chunks
+           WHERE plan_id=%s AND version=%s AND model=%s""",
+        (first.plan_id, first.version, embed.MODEL),
     )
-    return keys == {row[0] for row in rows}
+    return keys == set(rows)
 
 
-def rerank(query, hits, backend):
-    """Only reorder vetted prose. Preserve abstentions and exact table lookups."""
-    if len(hits) < 2 or " | " in hits[0].text:
-        return hits
-    candidates = [c for c in hits if " | " not in c.text]
-    if len(candidates) < 2:
-        return hits
-    first = candidates[0]
-    if any(
-        (c.plan_id, c.version, c.source) != (first.plan_id, first.version, first.source)
-        for c in candidates
+def retrieve_documents(query, indices, backend):
+    """Obtain one redacted query vector for all plans. Keep exact table constraints local."""
+    results = []
+    for index in indices:
+        if not index.chunks:
+            results.append([])
+            continue
+        first = index.chunks[0]
+        scope = (first.plan_id, first.version)
+        if any(
+            (c.plan_id, c.version, c.source) != (*scope, first.source)
+            for c in index.chunks
+        ):
+            raise ValueError("Mixed document scope")
+        local = combine(
+            query,
+            scope,
+            index.search(query, limit=20),
+            [],
+            limit=20,
+            corpus=index.chunks,
+        )
+        results.append(list(local.ranked))
+    if (
+        getattr(backend, "pdf_vectors", False) is not True
+        or any((hits and " | " in hits[0].text) for hits in results)
+        or any(ch.isdigit() for ch in query)
     ):
-        raise ValueError("Mixed PDF retrieval scopes")
+        return results
+    corpora = {}
+    lexical = {}
+    for index, hits in zip(indices, results, strict=True):
+        prose = [c for c in index.chunks if " | " not in c.text]
+        if not prose:
+            return results
+        scope = (prose[0].plan_id, prose[0].version)
+        if scope in corpora:
+            raise ValueError("Duplicate document scope")
+        corpora[scope] = prose
+        lexical[scope] = [c for c in hits if " | " not in c.text]
     try:
         with policies.connect() as conn:
-            if not ready(conn, candidates):
-                backend.trace.pdf_fallback = True
-                log.warning("PDF rerank skipped because the index is incomplete")
-                return hits
+            if not all(ready(conn, clauses) for clauses in corpora.values()):
+                raise ValueError("Incomplete document index")
         redacted = backend.redact(query)
         if not redacted.strip():
-            backend.trace.pdf_fallback = True
-            return hits
+            raise ValueError("Empty redacted query")
         result = backend.embed_query(redacted)
         embed.validate(result)
         with policies.connect() as conn:
-            dense = policies.search(
+            groups = search_scopes(
                 conn,
+                redacted,
                 result["embedding"],
-                plan_id=first.plan_id,
-                version=first.version,
-                limit=20,
+                tuple(corpora),
+                limit=5,
+                corpora=corpora,
+                lexical=lexical,
             )
+        return [list(groups[s].ranked + groups[s].supporting) for s in corpora]
     except (
         OSError,
         ModelError,
@@ -83,15 +113,9 @@ def rerank(query, hits, backend):
         TooManyRequests,
     ) as exc:
         backend.trace.pdf_fallback = True
-        log.warning("PDF rerank unavailable (%s)", type(exc).__name__)
-        return hits
-    allowed = set(candidates)
-    ranked = fuse(
-        candidates,
-        [c for c, similarity in dense if c in allowed and similarity >= 0.25],
-    )
-    ordered = iter(ranked)
-    return [next(ordered) if c in allowed else c for c in hits]
+        backend.trace.fallback = type(exc).__name__
+        log.warning("Document retrieval fallback (%s)", type(exc).__name__)
+        return results
 
 
 def main():

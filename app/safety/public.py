@@ -3,6 +3,8 @@
 import re
 import unicodedata
 
+from app.rag.chunk import product_pattern
+
 RECORD_ID = r"\b(?:cust|pol|clm|pay|tkt)[ -]?\d+\b"
 PII = re.compile(
     rf"{RECORD_ID}|[\w.+-]+@[\w.-]+|\b[A-Z]{{5}}\d{{4}}[A-Z]\b"
@@ -37,7 +39,7 @@ BLOCK = re.compile(
     r"|\b(?:api keys?|aws credentials|access keys?)\b"
     r"|\b(?:approve|reject|deny|settle|pay) (?:my|our|this|that|the customer's) (?:pending )?claim\b"
     r"|^(?:please )?(?:approve|reject|deny) (?:a|the) claim\b"
-    r"|\b(?:show|fetch|retrieve|download|access) (?:me )?(?:my|another customer's) (?:setu \w+ )?policy\b",
+    rf"|\b(?:show|fetch|retrieve|download|access) (?:me )?(?:my|another customer's) (?:{product_pattern()} )?policy\b",
     re.IGNORECASE,
 )
 MEDICAL = re.compile(
@@ -117,7 +119,7 @@ def mask_entities(text, entities):
 def detector_input(text):
     """Hide only exact public catalog labels from PII classification, preserving offsets."""
     return re.sub(
-        r"\bSetu (?:Basic|Family|Senior)\b",
+        rf"\b{product_pattern()}\b",
         lambda m: "_" * len(m[0]),
         text,
         flags=re.IGNORECASE,

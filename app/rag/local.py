@@ -7,8 +7,10 @@ from math import log
 
 from app.llm.facts import verified_text
 from app.llm.policy import PolicyAnswer, abstain, grounding_error
-from app.rag.hybrid import SYNONYMS, support
+from app.rag.chunk import product_pattern
+from app.rag.hybrid import SYNONYMS, combine
 from app.rag.location import overseas
+from app.rag.vocabulary import normalize_terms
 
 # Normalize the customer's vocabulary to words used in the source documents.
 ALIASES = {
@@ -28,7 +30,7 @@ ALIASES = {
 # General insurance vocabulary alone is insufficient evidence for an answer.
 STOP = set(
     """what which when where could should does have that there need policy policies
-setu basic family senior plan plans benefit benefits insurance health coverage covered cover
+plan plans benefit benefits insurance health coverage covered cover
 covers eligible limit limits amount cost costs fees charges days year years months hospitals
 hospital care every only applies treatment expenses surgery claim claims payment payments
 admissible much before after without with under from about tell explain include included
@@ -36,7 +38,7 @@ includes details please would reimburse paid rules compare between these outside
 )
 
 
-_PLAN = r"setu (?:basic|family|senior)"
+_PLAN = product_pattern()
 _PED = re.compile(
     rf"(?:{_PLAN}: )?"
     r"(?:(?:what (?:is|are|counts as|qualifies as)|what's|explain|define|tell me about) (?:the )?)?"
@@ -64,13 +66,13 @@ def terms(text):
 
 
 def ranked_clauses(question, clauses):
-    q = question.casefold()
+    q = re.sub(rf"\b{product_pattern(short=True)}\b", " ", question.casefold())
     expanded = (
         q
         + " "
         + " ".join(value for pattern, value in ALIASES.items() if re.search(pattern, q))
     )
-    query = terms(expanded)
+    query = terms(expanded) | terms(normalize_terms(q))
     docs = [(c, terms(c.heading), terms(c.text)) for c in clauses]
     counts = Counter(t for _, heading, body in docs for t in heading | body)
     weights = {t: log((len(docs) + 1) / counts[t]) for t in query if counts[t]}
@@ -105,8 +107,10 @@ def local_answer(question, scopes, corpus):
             primary = [c for c in clauses if c.geographic_exclusion] + primary
         if not primary:
             return abstain("no_evidence", "no_local_match")
-        selected.extend(primary)
-        selected.extend(support(question, primary, clauses))
+        evidence = combine(
+            question, scope, primary, [], limit=len(primary), corpus=clauses
+        )
+        selected.extend(evidence.ranked + evidence.supporting)
     evidence = tuple(dict.fromkeys(selected))
     if grounding_error(question, evidence):
         return abstain("no_evidence", "insufficient_local_evidence")

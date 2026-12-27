@@ -12,7 +12,7 @@ uv run fastapi dev app/main.py
 
 GET /health returns `{"status":"ok"}`. Chunking and tests run offline once dependencies are installed.
 
-## Public PDF wordings
+## Public policy wordings
 
 Set `CHAT_ENABLED=true` and install Poppler's `pdftotext`. The default folder is
 `../files/all_policies` relative to the backend root. Override it with
@@ -37,7 +37,7 @@ A section hit requires the requested product and a matching section, subsection 
 annexure within five results. Comparison scoring checks inclusion of reference values.
 These checks do not establish answer accuracy or generalization to other layouts.
 
-### Optional PDF vector reranking
+### Document ingestion and hybrid retrieval
 
 Run `uv run python -m app.rag.pdf_vectors` for a cache-only inventory.
 This reads the PDF prose, excludes structured table rows and reports missing
@@ -51,13 +51,74 @@ Once all vectors are cached, run `uv run python -m app.rag.pdf_vectors --import-
 against the configured pgvector database. This replaces only the supplied product
 versions in a single transaction. Re-run the inventory and import when wording changes.
 
-Set `CHAT_PDF_VECTORS=true` with `CHAT_ENABLED=true` and `LLM_ENABLED=true`
-to enable reranking. For a single named PDF with multiple prose matches, the backend
-checks candidate hashes, reserves the existing chat allowance, redacts the query
-and requests one Titan embedding. Reciprocal rank fusion can reorder only current
-lexical candidates from that document. This cannot recover a clause missed by lexical
-search. Comparisons, table-first lookups and empty results stay offline.
-Incomplete indexes and unavailable services preserve the lexical ordering.
+With `CHAT_PDF_VECTORS=true`, `CHAT_ENABLED=true` and `LLM_ENABLED=true`,
+the document path checks the selected snapshots, redacts the question and requests
+one Titan vector across all scopes. The same rank fusion and scope validation run
+for Markdown and PDF evidence. Dense retrieval searches the full eligible scope
+independently of lexical matches. Exact table lookups and numeric queries stay
+local. Incomplete snapshots and provider outages use the offline path.
+
+`CHAT_DOCUMENT_SELECTION=true` additionally enables a paid selection call on
+single-product prose. The model can select IDs or abstain. The server verifies
+scope, renders source wording and composes summaries from corresponding cells
+or verified statements. Unrecognized formats fall back to the source text.
+`CHAT_INTENT_MODEL_ENABLED=true` lets a classifier suggest a known public topic
+and resolve a reference from the last three eligible redacted public turns in
+an owner-verified conversation. The backend binds the current product, version
+and heading. Private turns stop the lookup. Explicit account and ticket actions
+remain in deterministic code. Each enabled hosted stage can incur charges.
+
+### Add a new product without Python edits
+
+Place a fictional public PDF, Markdown file or UTF-8 transcript in `POLICY_PDF_DIR`.
+Use a separate draft JSON file outside the catalog. For example, a source with
+two unnumbered headings could use the following metadata.
+
+```json
+{
+  "plan_id": "LAKE01",
+  "plan_name": "Lake Cover",
+  "version": "2.0",
+  "aliases": ["Lake Essential"],
+  "headings": {"Emergency transport": "B", "Conditions": "C"},
+  "topics": {"B": "ambulance", "C": "restrictions"},
+  "related": {"ambulance": ["restrictions"]},
+  "layout": "columns"
+}
+```
+
+```sh
+uv run python -m app.rag.onboard --schema
+uv run python -m app.rag.onboard "$POLICY_PDF_DIR/lake.pdf" --metadata draft.json
+uv run python -m app.rag.onboard "$POLICY_PDF_DIR/lake.pdf" --metadata draft.json --register
+```
+
+The first two commands are read-only. Review the preview against the source before
+registration. The last creates `lake.pdf.json` without overwriting an existing
+descriptor. Use a new version for changed wording. Keep a single current product
+per code. Run the vector inventory and import again for hosted retrieval.
+
+Omit `headings` to detect numbered headings, Markdown headings or page citations.
+Choose `columns`, `flow` or `reading_order` for Poppler extraction. Configure
+`skip_pages` (one-based), `ignore_lines` and `table_headers` for other layouts.
+For example, `"table_headers": [["Area", "Limit"]]` recognizes rows separated by
+pipes or at least two spaces. Check multi-line cells manually. Image-only PDFs
+need an independently reviewed OCR transcript. Use only public wording as input.
+
+### Runtime limits and verification
+
+Set process environment variables `CHAT_CONCURRENCY` (default 16) and
+`AWS_INFERENCE_CONCURRENCY` (default 8) before starting a worker. Async chat
+runs blocking SDK and database work under a separate AnyIO limiter. A full AWS
+pool times out after 250 ms and triggers normal fallback. Chat logs include
+timings, citation count, response outcome, fallback category and rolling p95
+over the latest 256 requests per worker. They exclude questions and account data.
+
+Run `uv run python -m evals.calibrate` for the threshold sweep and
+`uv run python -m evals.paraphrases` for offline chat regressions.
+`uv run python -m evals.index_check` compares exact and indexed top-five
+neighbors on a running project database. All three use offline inputs.
+See [the batch verification report](docs/rag-verification.md).
 
 ## Local mock login and customer records
 
@@ -248,7 +309,7 @@ Set `CHAT_REDIS_URL` to the same trusted Redis endpoint on all workers, for exam
 with authenticated TLS (`rediss://`) for remote deployments. Keep credentials in secrets.
 Set `CHAT_CACHE_NAMESPACE` per environment and change it when rolling out incompatible
 answer rules. Restart workers after configuration changes. Redis must allow GET, SET,
-and the lock release script for the application prefix `suraksha:public:v1:`.
+and the lock release script for the application prefix `suraksha:public:v2:`.
 
 Only standalone, rule-classified public policy questions are eligible. Saved conversations,
 private and mixed requests, numbers other than recognized PDF product codes, account
@@ -288,11 +349,11 @@ Use fictional data on localhost only. Input rules and PII detection are imperfec
 
 ## Policy ingestion
 
-Only data/policies/*.md enters the chunker. Each nonempty numbered section keeps its original body, heading path, filename, plan, version and section number. For example, Setu Family v1.0 §4.5 carries the heading Benefits > Maternity. Empty §4 is a parent heading only.
+The original Markdown adapter reads data/policies/*.md. Each nonempty numbered section keeps its original body, heading path, filename, plan, version and section number. For example, Setu Family v1.0 §4.5 carries the heading Benefits > Maternity. Empty §4 is a parent heading only.
 
 The default snapshot contains 60 chunks, 20 per plan. The new §11 keeps §10 grievances and all earlier citations intact. Titan V2 reused 57 policy and 36 question vectors, embedding only the three new sections and three new retrieval probes. The two behavioral controls are scored separately.
 
-The current benchmark uses 39 numbered questions. A hit requires the plan and section in the same result. Exact cosine search with plan filtering scored 39/39 at ranks 1, 3 and 5. Global search scored 37/39, 39/39 and 39/39 respectively. Hybrid search scored 39/39 at ranks 1 and 3. On the separate 26 challenge questions, hybrid target recall was 74.36% at rank 1 and 96.15% at rank 3, with all targets present for 25/26 at rank 3 and 26/26 after supporting context. These are retrieval scores, independent of chat answer quality.
+The earlier Markdown benchmark used 39 numbered questions. A hit requires the plan and section in the same result. Exact cosine search with plan filtering scored 39/39 at ranks 1, 3 and 5. Global search scored 37/39, 39/39 and 39/39 respectively. Hybrid search scored 39/39 at ranks 1 and 3. On the separate 26 challenge questions, hybrid target recall was 74.36% at rank 1 and 96.15% at rank 3, with all targets present for 25/26 at rank 3 and 26/26 after supporting context. These are retrieval scores, independent of chat answer quality.
 
 ## Fictional fixtures
 
@@ -343,10 +404,11 @@ psql -h "$base" -d suraksha_setu -c 'SELECT plan_id, version, count(*) FROM chun
 With PostgreSQL running, use `uv run python -m app.db.policies` to replace the current plan versions from the SQLite snapshot. This requires complete policy files and their cached vectors. It validates every vector before import and checks cosine self-matches before commit. No AWS access is needed. Run `TEST_PGVECTOR=1 uv run python -m pytest` to include the temporary-table integration test.
 
 Re-run the import on existing deployments to add the stored full-text column and GIN index.
-Set `POLICY_HNSW=1` during import to create an optional HNSW cosine index. Exact search
-is the default on a fresh database. The index persists until dropped. Hybrid retrieval
-filters dense matches below 0.25 cosine similarity before rank fusion. This starting
-threshold needs calibration for new embedding models. The Setu heading metadata is in
+Use pgvector 0.8 or later. Set `POLICY_HNSW=true` for both import and query workers
+to enable the cosine HNSW index and iterative filtered scans. The planner can choose
+a sequential or B-tree scan for small scopes. With this setting disabled the query
+materializes the filtered scope for exact ranking. `POLICY_MIN_COSINE` defaults to
+0.34. Recalibrate after changing the model or corpus. The Setu heading metadata is in
 `data/policy_topics.json`. Restart workers after changing metadata.
 
 The search function accepts a query vector from the same model and requires plan ID and version. Self-matches check storage integrity only. Question-level recall requires independent query vectors.
@@ -470,7 +532,7 @@ Run `uv run python -m evals.strictness` to reproduce the eight labeled probes. B
 
 ### Public routing regression checks
 
-The response path distinguishes guard, rule, local, fallback, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use a limited place vocabulary and distinguish the treatment site from travel or residence. Mysuru (Mysore) and Pune are recognized as domestic. Facility descriptions such as a private hospital or an ICU are ignored as geographic evidence. Unknown capitalized place names can trigger a country question. Unrecognized lowercase names may be missed.
+The response path distinguishes guard, rule, local, fallback, generation, my_policy, claims, payment, ticket and mixed. A named public product can be discussed even when someone says “my policy”. The authenticated payment route handles premium records. Authenticated claim lookups show recorded status. Chat never decides claims. The local rules use the public Markdown corpus and require no remote inference. Treatment-location checks use offline GeoNames data and distinguish the treatment site from travel or residence. Mysuru (Mysore) and Pune are recognized as domestic. Facility descriptions such as a private hospital or an ICU are ignored as geographic evidence. Unknown capitalized place names can trigger a country question. Unrecognized lowercase names may be missed.
 
 Run `uv run python -m evals.public_chat` for the local guard and rule cases. Adding `--live` opts into paid testing on fixed fictional questions, including Comprehend detection and a maximum of 20 Nova Lite generation calls with no fallback. The test harness reuses cached query vectors and stores missing fictional vectors. The normal HTTP route has no such cache. Existing completed cases under .diagnostics/public-chat are skipped. The AWS identity needs comprehend:DetectPiiEntities as well as Bedrock access. If detection fails, the route uses local policy search without further hosted calls.
 

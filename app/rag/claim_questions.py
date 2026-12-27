@@ -3,6 +3,7 @@
 import re
 from typing import Literal
 
+from app.rag.chunk import product_pattern
 from app.rag.location import geographic_candidate, treatment_site
 
 # Match the requested action. The caller's description is context, never a
@@ -21,7 +22,7 @@ _PRIOR_CONDITION = re.compile(
     r"(?![^?;.!]{0,100}\b(?:accident|injury|fracture|fall|crash)\b)"
     r"[^?;.!]{0,100}\b(?:before|prior to) "
     r"(?:(?:i |we )?(?:bought|purchased|buying|purchasing|took out|taking out|get|got) )?"
-    r"(?:(?:my|our|the|this|a) )?(?:current )?(?:policy|plan|coverage|cover|setu (?:basic|family|senior))\b",
+    rf"(?:(?:my|our|the|this|a) )?(?:current )?(?:policy|plan|coverage|cover|{product_pattern()})\b",
     re.IGNORECASE,
 )
 _ABROAD = re.compile(r"\b(?:abroad|overseas|outside india)\b", re.IGNORECASE)
@@ -44,7 +45,9 @@ def claim_scenario(
         place = match[1]
         if re.search(r"\b(?:city|country|town)\b", place, re.IGNORECASE):
             return "location"
-        if not place.casefold().startswith("setu ") and geographic_candidate(place):
+        if not re.fullmatch(
+            product_pattern(), place.casefold()
+        ) and geographic_candidate(place):
             return "location"
     return "preexisting" if _PRIOR_CONDITION.search(question) else "filing"
 

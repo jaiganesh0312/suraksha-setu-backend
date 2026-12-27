@@ -3,6 +3,7 @@
 import re
 
 from app.llm.policy import PolicyAnswer, location_rule
+from app.rag.chunk import METADATA, product_pattern
 
 
 def public_rule(question, scope, corpus):
@@ -14,24 +15,34 @@ def public_rule(question, scope, corpus):
         return location
     q = question.casefold()
     if re.fullmatch(
-        r"(?:what(?: is|'s) (?:the )?)?(?:entry age|age limits?|age range)(?: for| of| in) (?:setu )?(?:basic|family|senior)[?.! ]*",
+        rf"(?:what(?: is|'s) (?:the )?)?(?:entry age|age limits?|age range)(?: for| of| in) {product_pattern(short=True)}[?.! ]*",
         q,
     ):
-        sections = {"2"}
+        topics = {"eligibility"}
         intro = "The published eligibility rule is:"
         rule = "entry_age"
     elif re.search(
-        r"\bwhat does (?:my )?(?:setu )?(?:basic|family|senior)(?: policy| plan)? cover[?.! ]*$",
+        rf"\bwhat does (?:my )?{product_pattern(short=True)}(?: policy| plan)? cover[?.! ]*$",
         q,
     ):
-        sections = {"3", "4.1", "4.2", "4.3", "4.4", "4.5", "5", "6", "7"}
+        topics = {
+            "sum_insured",
+            "room",
+            "hospitalisation",
+            "ambulance",
+            "day_care",
+            "maternity",
+            "wait",
+            "copay",
+            "exclusion",
+        }
         intro = "Here are the published benefits and conditions. Individual claims require review."
         rule = "benefits_overview"
     elif re.search(
         r"\b(?:when|why|under what circumstances)\b.*\b(?:reject|deny|decline) (?:a|an|the) claim",
         q,
     ):
-        sections = {"5", "7"}
+        topics = {"wait", "exclusion"}
         intro = "Waiting periods and exclusions can affect a claim. These are policy conditions, not a decision on a claim."
         rule = "claim_conditions"
     elif re.search(r"\b(?:injur\w*|fall|fell|hurt)\b", q) and not re.search(
@@ -50,22 +61,17 @@ def public_rule(question, scope, corpus):
         and re.search(r"\baccident\b", q)
         and not re.search(r"\b(?:abroad|overseas|outside India)\b", q, re.IGNORECASE)
     ):
-        sections = {"7.2"}
+        topics = {"exclusion"}
         intro = "Dental treatment has an accident exception. The exception alone does not guarantee reimbursement."
         rule = "dental_exception"
     else:
         return None
-    selected = tuple(
-        c for c in sources if c.section in sections or c.clause_id in sections
-    )
-    if not sections.issubset(
-        {c.section for c in selected} | {c.clause_id for c in selected}
-    ):
-        return None
-    if rule == "dental_exception" and not any(
-        "dental treatment, unless needed after an accident" == c.text.casefold()
-        for c in selected
-    ):
+    selected = tuple(c for c in sources if c.topic in topics)
+    if rule == "dental_exception":
+        selected = tuple(
+            c for c in selected if c.text.casefold() in METADATA["dental_exceptions"]
+        )
+    if not topics.issubset({c.topic for c in selected}):
         return None
     lines = [f"{c.citation} — {c.heading}: {c.text}" for c in selected]
     return PolicyAnswer(

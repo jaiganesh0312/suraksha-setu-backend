@@ -6,6 +6,8 @@ from functools import lru_cache
 
 from geonamescache import GeonamesCache
 
+from app.rag.chunk import product_pattern
+
 
 @lru_cache(maxsize=1)
 def regions():
@@ -36,7 +38,7 @@ PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        rf"\bin (?:the )?{PLACE},? (?:is |would |will |can )?(?:(?:setu )?(?:basic|family|senior) (?:cover|pay for|reimburse) )?(?:my )?{CARE}\b",
+        rf"\bin (?:the )?{PLACE},? (?:is |would |will |can )?(?:{product_pattern(short=True)} (?:cover|pay for|reimburse) )?(?:my )?{CARE}\b",
         re.IGNORECASE,
     ),
 ]
@@ -117,7 +119,21 @@ def treatment_site(question):
     ):
         return Site(place, "unknown")
     key = place.casefold()
-    return Site(place, regions().get(key, "unknown"))
+    region = regions().get(key, "unknown")
+    if region == "unknown":
+        qualifier = re.search(
+            re.escape(place) + r",\s*([a-z ]+?)(?=[?.!]|$| under | for )",
+            question,
+            re.IGNORECASE,
+        )
+        if qualifier:
+            country = qualifier[1].casefold()
+            countries = {
+                c["name"].casefold() for c in GeonamesCache().get_countries().values()
+            }
+            if country in countries:
+                region = regions()[country]
+    return Site(place, region)
 
 
 def overseas(question):

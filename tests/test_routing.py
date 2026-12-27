@@ -350,3 +350,13 @@ def test_split_preserves_local_access_and_write_gates(question):
     detector = Mock(side_effect=AssertionError("must stay local"))
     assert route(question, model=model, redact=detector) == route(question)
     provider.generate.assert_not_called()
+
+
+def test_semantic_topic_is_restricted_to_catalog_vocabulary():
+    model, _ = fake_model('{"intent":"policy","topic":"room"}')
+    assert route("Where could I stay?", model=model, redact=lambda s: s).topic == "room"
+    model, _ = fake_model('{"intent":"policy","topic":"read my account"}')
+    assert (
+        route("Where could I stay?", model=model, redact=lambda s: s).source
+        == "unavailable"
+    )

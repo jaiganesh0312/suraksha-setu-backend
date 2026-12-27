@@ -8,6 +8,11 @@ from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import MODEL
 from app.rag.location import overseas
 from app.rag.resolver import resolve_plans, retrieve
+from app.rag.vocabulary import normalize_terms
+
+from .settings import settings
+
+MIN_COSINE = settings.min_cosine
 
 SYNONYMS = {
     r"\b(abroad|overseas|foreign|international)\b": "treatment outside India",
@@ -27,6 +32,7 @@ def lexical_chunks(conn, question, scope, synonyms=False):
         text += " " + " ".join(
             value for pattern, value in SYNONYMS.items() if re.search(pattern, text)
         )
+    text = normalize_terms(text)
     terms = list(dict.fromkeys(re.findall(r"[a-z0-9]+", text)))
     terms = [
         t
@@ -79,13 +85,22 @@ def support(question, primary, candidates):
             re.IGNORECASE,
         ):
             wanted.append("wait")
+    for c in primary:
+        for topic in c.related_topics:
+            if c.links and topic not in wanted:
+                wanted.append(topic)
     return tuple(
         c
         for rule in wanted
         for c in candidates
-        if c.topic == rule
+        if c.applicable(question)
+        and c.topic == rule
         and c not in primary
-        and (rule != "exclusion" or c.geographic_exclusion)
+        and (
+            rule != "exclusion"
+            or c.geographic_exclusion
+            or any(x.links for x in primary)
+        )
     )[:2]
 
 
@@ -95,7 +110,48 @@ def hybrid_search(conn, question, vector, catalog, *, owned=None, limit=3):
     return search_scopes(conn, question, vector, scopes, limit=limit)
 
 
-def search_scopes(conn, question, vector, scopes, *, limit=3):
+def combine(
+    question, scope, words, hits, *, limit=5, corpus=None, threshold=MIN_COSINE
+):
+    """Rank independent lexical and cosine lists inside a single verified scope."""
+    if any((c.plan_id, c.version) != scope for c in words) or any(
+        (c.plan_id, c.version) != scope for c, _ in hits
+    ):
+        raise ValueError("Evidence outside requested scope")
+    if corpus is not None:
+        known = {c: c for c in corpus}
+        if any(c not in known for c in words) or any(c not in known for c, _ in hits):
+            raise ValueError("Stale policy index")
+        hits = [(known[c], score) for c, score in hits]
+    ranked = fuse(
+        [
+            c
+            for c, similarity in hits
+            if similarity >= threshold and c.applicable(question)
+        ],
+        [c for c in words if c.applicable(question)],
+    )
+    # A patient share is a claim co-payment. Do not let "payment" alone
+    # promote premium schedules over claim clauses in a single-topic query.
+    if re.search(
+        r"\b(?:patient share|my share|out of pocket|co[- ]?pay\w*)\b",
+        question,
+        re.IGNORECASE,
+    ) and not re.search(
+        r"\b(?:premiums?|install?ments?|monthly|quarterly|grace period|renewal)\b",
+        question,
+        re.IGNORECASE,
+    ):
+        ranked.sort(key=lambda c: c.topic == "premium")
+    primary = tuple(ranked[:limit])
+    return Evidence(
+        primary, support(question, primary, corpus if corpus is not None else ranked)
+    )
+
+
+def search_scopes(
+    conn, question, vector, scopes, *, limit=3, corpora=None, lexical=None
+):
     """Search only the plan versions resolved and checked by the caller."""
     if not 1 <= limit <= 100:
         raise ValueError("Invalid result limit")
@@ -103,22 +159,17 @@ def search_scopes(conn, question, vector, scopes, *, limit=3):
     query = question + " treatment outside India" if overseas(question) else question
     groups = {}
     for scope, hits in dense.items():
-        words = lexical_chunks(conn, query, scope, synonyms=True)
-        if any((c.plan_id, c.version) != scope for c in words):
-            raise ValueError("Lexical result outside requested scope")
-        ranked = fuse([c for c, similarity in hits if similarity >= 0.25], words)
-        # A patient share is a claim co-payment. Do not let "payment" alone
-        # promote premium schedules over claim clauses in a single-topic query.
-        if re.search(
-            r"\b(?:patient share|my share|out of pocket|co[- ]?pay\w*)\b",
+        words = (
+            lexical[scope]
+            if lexical is not None
+            else lexical_chunks(conn, query, scope, synonyms=True)
+        )
+        groups[scope] = combine(
             question,
-            re.IGNORECASE,
-        ) and not re.search(
-            r"\b(?:premiums?|install?ments?|monthly|quarterly|grace period|renewal)\b",
-            question,
-            re.IGNORECASE,
-        ):
-            ranked.sort(key=lambda c: c.topic == "premium")
-        primary = tuple(ranked[:limit])
-        groups[scope] = Evidence(primary, support(question, primary, ranked))
+            scope,
+            words,
+            hits,
+            limit=limit,
+            corpus=corpora[scope] if corpora else None,
+        )
     return groups

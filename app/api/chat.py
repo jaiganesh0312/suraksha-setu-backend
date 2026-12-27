@@ -3,28 +3,32 @@
 import logging
 import re
 import subprocess
+from contextlib import nullcontext
 from datetime import datetime
 from functools import lru_cache
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
 
+import anyio
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.agents import escalation, execution, routing
 from app.api import auth, chat_runtime, payment_chat, plan_advice
 from app.db import chat as history
 from app.db.policies import connect
+from app.llm import followup, synthesis
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
 from app.rag import documents, embed, pdf_vectors
-from app.rag.chunk import load_chunks
+from app.rag.chunk import METADATA, POLICIES, load_chunks, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
-from app.rag.hybrid import search_scopes
+from app.rag.hybrid import Evidence, search_scopes
 from app.rag.local import local_answer, preexisting_question
 from app.rag.resolver import CATALOG_QUESTION, ClarificationRequired, resolve_plans
 from app.safety import public
@@ -41,6 +45,7 @@ class ChatSettings(BaseSettings):
     )
     enabled: bool = False
     pdf_vectors: bool = False
+    document_selection: bool = False
     intent_model_enabled: bool = False
     intent_model_all_requests: bool = False
     member_ai_turns: int = Field(default=20, ge=0)
@@ -55,29 +60,26 @@ class Question(BaseModel):
 
     save_history: bool = Field(default=False, strict=True)
     conversation_id: UUID | None = None
-    plan_context: Literal["Setu Basic", "Setu Family", "Setu Senior"] | None = None
-    benefit_context: (
-        Literal[
-            "sum insured",
-            "day care",
-            "cataract",
-            "waiting period",
-            "exclusions",
-            "hospitalisation",
-            "cancellation",
-            "maternity",
-            "room rent",
-            "ambulance",
-            "dental",
-            "pre-existing conditions",
-            "pre-existing diseases",
-            "co-payment",
-            "premium installment",
-            "premium installments",
-            "lowest premium",
-        ]
-        | None
-    ) = None
+    plan_context: str | None = None
+    benefit_context: str | None = None
+
+    @field_validator("plan_context")
+    @classmethod
+    def known_plan(cls, value):
+        if (
+            value is not None
+            and value not in catalog()
+            and value not in documents.labels()
+        ):
+            raise ValueError("Unknown public plan")
+        return value
+
+    @field_validator("benefit_context")
+    @classmethod
+    def known_benefit(cls, value):
+        if value is not None and value not in METADATA["benefit_context"]:
+            raise ValueError("Unknown benefit")
+        return value
 
     def routing_text(self):
         text = public.normalize(self.message)
@@ -108,14 +110,20 @@ class Question(BaseModel):
                 "premium installment",
                 "premium installments",
             } and re.fullmatch(
-                r"(?:what about|and) (?:setu )?(?:basic|family|senior)(?: plan)?[?.! ]*",
+                rf"(?:what about|and) {product_pattern(short=True)}(?: plan)?[?.! ]*",
                 text,
                 re.IGNORECASE,
             ):
                 # Convert a narrowly recognized public follow-up into the
                 # existing payment grammar. Never rewrite an account request.
-                name = re.search(r"basic|family|senior", text, re.IGNORECASE)[0].title()
-                return f"Can I pay for Setu {name} in installments?"
+                label = re.search(product_pattern(short=True), text, re.IGNORECASE)[0]
+                name = next(
+                    n
+                    for n in [*catalog(), *METADATA["aliases"]]
+                    if n.casefold() == label.casefold()
+                )
+                name = METADATA["aliases"].get(name, name)
+                return f"Can I pay for {name} in installments?"
             text = f"{self.benefit_context} — {text}"
         if self.plan_context and not CATALOG_QUESTION.search(text):
             text = f"{self.plan_context}: {text}"
@@ -196,6 +204,8 @@ class ChatService:
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
         self.pdf_vectors = self.enabled and settings.pdf_vectors
+        self.document_selection = self.enabled and settings.document_selection
+        self.topic = None
         self.cache_profile = (
             self.router.settings.model_dump_json() if self.enabled else ""
         )
@@ -208,6 +218,13 @@ class ChatService:
         return embed.invoke(text)
 
     def retrieve(self, text, scopes):
+        if self.topic:
+            labels = [
+                label.split(" > ")[-1]
+                for label, topic in METADATA["topics"].items()
+                if topic == self.topic
+            ]
+            text = " ".join([text, *dict.fromkeys(labels)])
         with self.trace.stage("embedding"):
             result = self.embed_query(text)
         embed.validate(result)
@@ -267,7 +284,7 @@ def guard(text):
 
 
 @router.post("/chat", response_model=ChatResponse)
-def chat(
+async def chat(
     body: Question,
     request: Request,
     credentials: Annotated[
@@ -277,6 +294,20 @@ def chat(
     backend: Annotated[ChatService, Depends(service)],
 ):
     response.headers["Cache-Control"] = "no-store"
+    # Keep synchronous boto3, psycopg and PDF extraction out of the event loop
+    # and out of the default FastAPI worker budget used by other endpoints.
+    if not hasattr(request.app.state, "chat_limiter"):
+        request.app.state.chat_limiter = chat_runtime.chat_limiter()
+    start = monotonic()
+
+    def run():
+        request.state.trace.duration("queue", start)
+        return handle_chat(body, request, credentials, response, backend)
+
+    return await anyio.to_thread.run_sync(run, limiter=request.app.state.chat_limiter)
+
+
+def handle_chat(body, request, credentials, response, backend):
     text = body.routing_text()
     if not text:
         raise HTTPException(422, "Enter a policy question.")
@@ -297,7 +328,8 @@ def chat(
                 raise HTTPException(404, "Saved chat was not found.")
 
     if turns and not body.plan_context and not guard(text):
-        text = resume_public(text, turns)
+        with request.state.trace.stage("rewrite"):
+            text = resume_public(text, turns, backend)
     pdf_matches = documents.identify(text)
     trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
@@ -321,6 +353,8 @@ def chat(
         else:
             response.headers["X-Chat-Intent-Source"] = plan.source
 
+    if isinstance(backend, ChatService):
+        backend.topic = plan.topic
     use_documents = bool(
         pdf_matches
         and not plan.login
@@ -345,10 +379,13 @@ def chat(
         and not re.search(r"\d", public_query)
     ):
         paths = [path for path, _ in pdf_matches] if use_documents else []
+        if paths:
+            paths.extend(POLICIES.glob("*.md"))
         mode = (
             backend.enabled is True,
             backend.local_enabled is True,
             getattr(backend, "pdf_vectors", False) is True,
+            getattr(backend, "document_selection", False) is True,
             getattr(backend, "cache_profile", "")
             if isinstance(backend, ChatService)
             else "",
@@ -359,6 +396,8 @@ def chat(
             logging.getLogger(__name__).warning("Public cache fingerprint unavailable")
     result = chat_runtime.cache.resolve(key, compute, trace) if key else compute()
     trace.path = result.path
+    trace.citations = len(result.citations)
+    trace.outcome = result.status
     if body.save_history:
         # History never stores account snapshots, rejected input or ticket actions.
         if plan.login or "lowest_premium" in plan.ready or result.status == "refused":
@@ -436,6 +475,9 @@ def dispatch_question(plan, text, credentials, backend, owner):
             TypeError,
             HTTPException,
         ) as exc:
+            logging.getLogger(__name__).warning(
+                "Chat branch failure (%s)", type(exc).__name__
+            )
             if isinstance(exc, HTTPException) and exc.status_code != 503:
                 raise
             if not mixed:
@@ -480,7 +522,7 @@ def branch(intent, text, owner, backend):
             citations=[
                 citation(c)
                 for c in load_chunks()
-                if c.plan_id in price.plans and c.section == "2"
+                if c.plan_id in price.plans and c.topic == "eligibility"
             ],
         )
     if intent == "advisor":
@@ -557,18 +599,15 @@ def combine(plan, results):
 
 # Exact public shortcuts can be answered from a complete section for every plan.
 SUGGESTIONS = {
-    "what are the exclusions?": "7",
-    "how do i file a claim?": "8",
-    "is maternity covered?": "4.5",
-    "what is the waiting period for pre-existing conditions?": "5",
-    "what is the room rent limit?": "4.1",
+    question: next((c.section for c in load_chunks() if c.topic == topic), None)
+    for question, topic in METADATA["suggestions"].items()
 }
 
 
 def suggested_sections(text, plans):
     """Resolve a benefit and an optional second question about general waits."""
     if preexisting_question(text):
-        return ("1", "5")
+        return ("definitions", "wait")
     question = text.casefold().replace("’", "'").rstrip("?.! ")
     waits = re.search(
         r"(?:[,?.] *| +)(?:and )?(?:what (?:are|is)|what's) (?:the )?"
@@ -580,7 +619,7 @@ def suggested_sections(text, plans):
     if not benefit:
         return ()
     if waits:
-        return (benefit, "5") if benefit.startswith("4.") else ()
+        return (benefit, "wait") if benefit in METADATA["related"] else ()
     return (benefit,)
 
 
@@ -592,7 +631,7 @@ def suggested_section(text, plans):
     q = re.sub(rf"^{plan}:\s*", "", q)
     q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
     if re.fullmatch(r"(?:what is|what's) (?:the )?sum assured", q):
-        return "3"
+        return "sum_insured"
     if re.fullmatch(
         rf"does (?:{plan}(?: plan| policy)?|this plan|it) cover maternity(?: expenses)?"
         r"|is maternity(?: coverage| cover| benefit)? (?:covered|included|available)"
@@ -600,23 +639,23 @@ def suggested_section(text, plans):
         r"|maternity — (?:how long (?:do i have to|must i|do i) wait|what is the waiting period)",
         q,
     ):
-        return "4.5"
+        return "maternity"
     follow_up = re.fullmatch(
-        r"(.+?) — (?:what about|and) (?:setu )?(?:basic|family|senior)(?: plan)?", q
+        rf"(.+?) — (?:what about|and) {product_pattern(short=True)}(?: plan)?", q
     )
     if follow_up:
         return {
-            "sum insured": "3",
-            "room rent": "4.1",
-            "hospitalisation": "4.2",
-            "ambulance": "4.3",
-            "day care": "4.4",
-            "cataract": "4.4",
-            "maternity": "4.5",
-            "waiting period": "5",
-            "co-payment": "6",
-            "exclusions": "7",
-            "cancellation": "9",
+            "sum insured": "sum_insured",
+            "room rent": "room",
+            "hospitalisation": "hospitalisation",
+            "ambulance": "ambulance",
+            "day care": "day_care",
+            "cataract": "day_care",
+            "maternity": "maternity",
+            "waiting period": "wait",
+            "co-payment": "copay",
+            "exclusions": "exclusion",
+            "cancellation": "cancellation",
         }.get(follow_up[1])
     if re.fullmatch(
         r"(?:(?:what is|what's|how much is) (?:the )?)?room rent(?: limits?| cap)?",
@@ -624,42 +663,42 @@ def suggested_section(text, plans):
     ) or re.fullmatch(
         rf"compare {plan}(?:(?:, | and | vs ){plan})+ room rent(?: limits?)?", q
     ):
-        return "4.1"
+        return "room"
     if re.fullmatch(
         r"(?:does "
         + plan
         + r" cover (?:an? )?(?:road )?ambulance|what is the (?:road )?ambulance limit|is (?:an? )?(?:road )?ambulance covered)",
         q,
     ):
-        return "4.3"
+        return "ambulance"
     for topic, section in (
-        ("co-payment percentages", "6"),
-        ("maternity benefits", "4.5"),
-        ("waiting periods for pre-existing conditions", "5"),
+        ("co-payment percentages", "copay"),
+        ("maternity benefits", "maternity"),
+        ("waiting periods for pre-existing conditions", "wait"),
     ):
         if re.fullmatch(rf"compare {plan}(?:(?:, | and | vs ){plan})+ {topic}", q):
             return section
-    return SUGGESTIONS.get(q + "?")
+    return METADATA["suggestions"].get(q + "?")
 
 
 def preexisting_answer(clauses, *, filing=False):
     # Both sections contain unrelated rules. Quote only the complete disease
     # definition and the continuous-cover requirement from each selected plan.
-    prefixes = {
-        "1": "Pre-existing disease means ",
-        "5": "Pre-existing diseases are covered after ",
-    }
+    prefixes = METADATA["preexisting_prefixes"]
+    filing_sections = {c.section for c in clauses if c.topic == "claims"}
     passages = {}
     citations = []
     for clause in clauses:
-        if clause.section == "8":
-            passages.setdefault(("8", clause.text), []).append(clause.plan_name)
+        if clause.topic == "claims":
+            passages.setdefault((clause.section, clause.text), []).append(
+                clause.plan_name
+            )
             citations.append(citation(clause))
             continue
         lines = [
             line
             for line in clause.text.splitlines()
-            if line.startswith(prefixes[clause.section])
+            if line.startswith(prefixes[clause.topic])
         ]
         if len(lines) != 1:
             return ChatResponse(
@@ -672,7 +711,7 @@ def preexisting_answer(clauses, *, filing=False):
     paragraphs = [
         f"{', '.join(names)} (§{section})\n{excerpt}"
         for (section, excerpt), names in passages.items()
-        if section != "8"
+        if section not in filing_sections
     ]
     if filing:
         paragraphs.append(
@@ -681,9 +720,9 @@ def preexisting_answer(clauses, *, filing=False):
             "If you’ve already received care, check the filing deadlines now."
         )
         paragraphs.extend(
-            f"How to file · {', '.join(names)} (§8)\n{excerpt}"
+            f"How to file · {', '.join(names)} (§{section})\n{excerpt}"
             for (section, excerpt), names in passages.items()
-            if section == "8"
+            if section in filing_sections
         )
     return ChatResponse(
         status="answered",
@@ -695,33 +734,42 @@ def preexisting_answer(clauses, *, filing=False):
 
 def filing_answer(scopes):
     # Verify the accident exception for each plan, even when their other waits differ.
-    accident = (
-        "No illness is covered in the first 30 days. This does not apply to accidents."
-    )
     clauses = [
         c
         for c in load_chunks()
-        if (c.plan_id, c.version) in scopes and c.section in {"5", "8"}
+        if (c.plan_id, c.version) in scopes and c.topic in {"wait", "claims"}
     ]
-    waits = {
-        (c.plan_id, c.version)
-        for c in clauses
-        if c.section == "5" and accident in c.text
-    }
-    claims = {(c.plan_id, c.version): c.text for c in clauses if c.section == "8"}
-    if waits != set(scopes) or claims.keys() != waits or len(set(claims.values())) != 1:
+    waits = {}
+    claims = {}
+    for c in clauses:
+        scope = (c.plan_id, c.version)
+        if c.topic == "claims":
+            claims[scope] = (c.section, c.text)
+        elif match := re.search(
+            r"No illness is covered in the first (\d+) days\. This does not apply to accidents\.",
+            c.text,
+        ):
+            waits[scope] = (c.section, match[1])
+    if (
+        waits.keys() != set(scopes)
+        or len(set(waits.values())) != 1
+        or claims.keys() != waits.keys()
+        or len(set(claims.values())) != 1
+    ):
         return ChatResponse(
             status="abstained",
             answer="I couldn’t verify the same waiting periods and filing terms for all selected plans. Please contact support.",
         )
+    wait_section, days = next(iter(waits.values()))
+    claim_section, terms = next(iter(claims.values()))
     return ChatResponse(
         status="answered",
         path="rule",
         answer=(
             "You can submit a claim for review. Coverage depends on the cause, the treatment "
             "you received and the policy exclusions. If this was an accident, the initial "
-            "30-day illness waiting period doesn’t apply (§5)."
-            f"\n\nHow to file (§8)\n{next(iter(claims.values()))}"
+            f"{days}-day illness waiting period doesn’t apply (§{wait_section})."
+            f"\n\nHow to file (§{claim_section})\n{terms}"
         ),
         citations=[citation(c) for c in clauses],
     )
@@ -738,17 +786,18 @@ def location_claim_answer(question, scopes):
             status="abstained",
             answer="I couldn’t verify the treatment location rule for every selected plan. You can ask support to check.",
         )
+    labels = ", ".join(dict.fromkeys(c.section for c in exclusions))
     region = claim_treatment_region(question)
     if region == "domestic":
         answer = (
-            "For treatment in India, the exclusion for treatment outside India (§7) doesn’t apply. "
+            f"For treatment in India, the exclusion for treatment outside India (§{labels}) doesn’t apply. "
             "The claim still needs review under the other policy terms."
         )
     elif region == "foreign":
-        answer = "The treatment would be outside India. Section 7 excludes those treatment costs."
+        answer = f"The treatment would be outside India. Section {labels} excludes those treatment costs."
     else:
         answer = (
-            "Section 7 excludes treatment outside India. If you’re injured abroad but treated in India, "
+            f"Section {labels} excludes treatment outside India. If you’re injured abroad but treated in India, "
             "the injury location alone doesn’t rule out a claim. Other policy terms still apply. "
             "Where would you receive treatment?"
         )
@@ -768,9 +817,9 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
         plans = catalog()
         scenario = claim_scenario(masked)
         sections = (
-            ("10",)
+            ("grievances",)
             if escalation.instructions(masked)
-            else ("11",)
+            else ("premium",)
             if payment_chat.public_terms(masked)
             else suggested_sections(masked, plans)
         )
@@ -787,18 +836,18 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
         if scenario == "location":
             return location_claim_answer(masked, scopes)
         if scenario == "preexisting":
-            sections = ("1", "5", "8")
+            sections = ("definitions", "wait", "claims")
         if sections:
             clauses = [
                 c
                 for c in load_chunks()
-                if c.section in sections and (c.plan_id, c.version) in scopes
+                if c.topic in sections and (c.plan_id, c.version) in scopes
             ]
-            if {(c.plan_id, c.version, c.section) for c in clauses} != {
+            if {(c.plan_id, c.version, c.topic) for c in clauses} != {
                 (*scope, section) for scope in scopes for section in sections
             }:
                 raise unavailable()
-            if sections == ("1", "5") or scenario == "preexisting":
+            if sections == ("definitions", "wait") or scenario == "preexisting":
                 return preexisting_answer(clauses, filing=scenario == "preexisting")
             if len(sections) > 1:
                 return ChatResponse(
@@ -814,21 +863,21 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
             # An exact section lookup avoids paid inference for known wording.
             by_plan = {}
             for c in clauses:
-                by_plan.setdefault(c.plan_name, []).append(c.text)
+                by_plan.setdefault((c.plan_name, c.section), []).append(c.text)
             by_text = {}
-            for name, parts in by_plan.items():
-                by_text.setdefault("\n".join(parts), []).append(name)
+            for (name, number), parts in by_plan.items():
+                by_text.setdefault((number, "\n".join(parts)), []).append(name)
             return ChatResponse(
                 status="answered",
                 path="rule",
                 answer=(
                     "Sign in and send “Raise a support ticket”. No ticket was opened.\n\n"
-                    if section == "10"
+                    if section == "grievances"
                     else ""
                 )
                 + "\n\n".join(
                     f"{', '.join(names)} (§{section})\n{body}"
-                    for body, names in by_text.items()
+                    for (section, body), names in by_text.items()
                 ),
                 citations=[citation(c) for c in clauses],
             )
@@ -856,7 +905,12 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
                     for scope, group in groups.items()
                 ):
                     raise ModelError("Policy index needs a refresh")
-                answer = answer_from_evidence(backend.router, question, groups)
+                with (
+                    backend.trace.stage("selection")
+                    if isinstance(backend, ChatService)
+                    else nullcontext()
+                ):
+                    answer = answer_from_evidence(backend.router, question, groups)
                 if answer.usage or answer.outcome == "generation_stopped":
                     route = "generation"
             except ClarificationRequired:
@@ -871,6 +925,8 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
                 logging.getLogger(__name__).warning(
                     "Policy fallback (%s)", type(exc).__name__
                 )
+                if isinstance(backend, ChatService):
+                    backend.trace.fallback = type(exc).__name__
                 # Keep rejected model responses separate from transport failures.
                 # Only the latter fall back to local evidence.
                 answer = None
@@ -895,7 +951,7 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
     except ClarificationRequired:
         return ChatResponse(
             status="clarification",
-            answer="Which plan would you like to check? Choose Setu Basic, Setu Family or Setu Senior, or ask for a comparison.",
+            answer=f"Which plan would you like to check? Choose {', '.join(catalog())}, or ask for a comparison.",
         )
     except (
         ModelError,
@@ -905,16 +961,31 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
         ValueError,
         KeyError,
         TypeError,
-    ):
+    ) as exc:
+        logging.getLogger(__name__).error(
+            "Policy response unavailable (%s)", type(exc).__name__
+        )
         raise unavailable() from None
 
 
-def resume_public(text, turns):
+def resume_public(text, turns, backend=None):
     """Reuse only public source metadata from the owner's latest contiguous turns."""
     if documents.identify(text) or any(
         n.casefold() in text.casefold() for n in catalog()
     ):
         return text
+    if guard(text) or routing.account_read(text) or "ticket" in text.casefold():
+        return text
+    intents = routing.signals(text)
+    if any(i not in {"policy", "clarify"} for i in intents):
+        return text
+    if backend is not None and isinstance(
+        getattr(backend, "intent_model", None), Router
+    ):
+        resolved = followup.resolve(text, turns, backend)
+        if resolved:
+            ref, topic = resolved
+            return bind_reference(text, ref, topic) if ref else text
     if not re.match(
         r"(?i)^(and |what (?:about|if)|does that|is that|how about|what else)", text
     ):
@@ -927,16 +998,39 @@ def resume_public(text, turns):
             continue
         if len({(r["plan_id"], r["version"]) for r in refs}) != 1:
             break
-        ref = refs[0]
-        if re.match(r"(?i)^(what if|does that|is that)", text):
-            topic = refs[-1].get("heading", "")
-            text = f"{topic} — {text}"
-        if ref["plan_id"] in documents.catalog():
-            return f"{ref['plan_id']}: {text}"
-        if catalog().get(ref["plan_name"]) == (ref["plan_id"], ref["version"]):
-            return f"{ref['plan_name']}: {text}"
-        break
+        topic = (
+            refs[-1].get("heading", "")
+            if re.match(r"(?i)^(what if|does that|is that)", text)
+            else ""
+        )
+        return bind_reference(text, refs[0], topic)
     return text
+
+
+def bind_reference(text, ref, topic):
+    """Allow only a current public label and heading, never model-provided actions."""
+    scope = (ref["plan_id"], ref["version"])
+    path = documents.catalog().get(scope[0])
+    if path:
+        chunks = documents.index(path).chunks
+        label = scope[0]
+    else:
+        chunks = load_chunks()
+        label = ref["plan_name"]
+    if not any(
+        (c.plan_id, c.version) == scope
+        and c.plan_name == ref["plan_name"]
+        and (not topic or topic == c.heading)
+        for c in chunks
+    ):
+        return text
+    if topic and (
+        public.blocked(topic)
+        or routing.account_read(topic)
+        or "ticket" in topic.casefold()
+    ):
+        return text
+    return f"{label}: " + (f"{topic} — " if topic else "") + text
 
 
 def document_answer(text, matches, backend):
@@ -944,22 +1038,69 @@ def document_answer(text, matches, backend):
         return decision
     if not backend.local_enabled:
         raise unavailable()
-    if any(n.casefold() in text.casefold() for n in catalog()):
-        return ChatResponse(
-            status="clarification",
-            answer="Please ask about the PDF wording and Setu plans separately.",
-        )
     evidence = []
     primary = []
     path_label = "documents"
     try:
-        for path, query in matches:
-            masked = public.mask_local(query)
-            hits = documents.search(path, masked)
-            if len(matches) == 1 and getattr(backend, "pdf_vectors", False) is True:
-                hits = pdf_vectors.rerank(masked, hits, backend)
-                if backend.trace.pdf_fallback:
-                    path_label = "fallback"
+        with (
+            backend.trace.stage("index")
+            if isinstance(backend, ChatService)
+            else nullcontext()
+        ):
+            query, indices = documents.scoped_indices(matches)
+        masked = public.mask_local(query)
+        with (
+            backend.trace.stage("retrieval")
+            if isinstance(backend, ChatService)
+            else nullcontext()
+        ):
+            groups = pdf_vectors.retrieve_documents(masked, indices, backend)
+        if getattr(backend.trace, "pdf_fallback", False) is True:
+            path_label = "fallback"
+        if (
+            getattr(backend, "document_selection", False) is True
+            and path_label != "fallback"
+            and len(groups) == 1
+            and groups[0]
+            and " | " not in groups[0][0].text
+        ):
+            hits = groups[0][:5]
+            scope = (hits[0].plan_id, hits[0].version)
+            try:
+                question = backend.redact(masked)
+                if decision := guard(question):
+                    return decision
+                with backend.trace.stage("selection"):
+                    selected = answer_from_evidence(
+                        backend.router,
+                        question,
+                        {
+                            scope: Evidence(
+                                tuple(hits),
+                                tuple(
+                                    c
+                                    for c in indices[0].chunks
+                                    if c.topic in hits[0].links
+                                ),
+                            )
+                        },
+                    )
+                return ChatResponse(
+                    status="abstained"
+                    if selected.abstained
+                    else "clarification"
+                    if selected.outcome == "clarification"
+                    else "answered",
+                    path="generation",
+                    answer=selected.text,
+                    citations=[citation(c) for c in selected.evidence],
+                )
+            except (ModelError, OSError, ValueError) as exc:
+                logging.getLogger(__name__).warning(
+                    "Selection fallback (%s)", type(exc).__name__
+                )
+                path_label = "fallback"
+        for hits, index in zip(groups, indices, strict=True):
             if not hits:
                 return ChatResponse(
                     status="abstained",
@@ -968,6 +1109,8 @@ def document_answer(text, matches, backend):
                 )
             primary.append(hits[0])
             evidence.append(hits[0])
+            if hits[0].links:
+                evidence.extend(c for c in index.chunks if c.topic in hits[0].links)
             # Pair a schedule summary with its operative clause and exceptions.
             if hits[0].text.startswith("Item |"):
                 label = hits[0].text.splitlines()[-1].split(" | ")[0]
@@ -978,7 +1121,15 @@ def document_answer(text, matches, backend):
                     ):
                         evidence.append(candidate)
                         break
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except documents.AmbiguousDocument:
+        return ChatResponse(
+            status="clarification",
+            answer="Please name one product or ask for a comparison.",
+        )
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        logging.getLogger(__name__).warning(
+            "Document retrieval unavailable (%s)", type(exc).__name__
+        )
         raise unavailable() from None
     return ChatResponse(
         status="answered",
@@ -987,7 +1138,9 @@ def document_answer(text, matches, backend):
             filter(
                 None,
                 [
-                    documents.comparison(text, primary),
+                    documents.comparison(text, primary)
+                    if len(primary) > 1
+                    else synthesis.summary(text, evidence),
                     *(f"{c.citation} — {c.heading}\n{c.text}" for c in evidence),
                 ],
             )

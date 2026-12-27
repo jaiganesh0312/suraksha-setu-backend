@@ -2,7 +2,7 @@
 
 import json
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from pathlib import Path
 
@@ -11,6 +11,10 @@ from .split import SplitConfig
 DEFAULT_CONFIG = SplitConfig()
 POLICIES = Path(__file__).resolve().parents[2] / "data" / "policies"
 METADATA = json.loads((POLICIES.parent / "policy_topics.json").read_text())
+TOPIC_LABELS = {
+    label.split(" > ")[-1].casefold(): topic
+    for label, topic in METADATA["topics"].items()
+}
 HEADER = re.compile(r"Plan code: (\w+) \| Version: (\d+(?:\.\d+)*)")
 HEADING = re.compile(r"(##|###) (\d+(?:\.\d+)?)\.? +(.+)")
 
@@ -28,9 +32,16 @@ class PolicyChunk:
     start: int = 0
     clause_id: str | None = None
 
+    topic_override: str | None = field(default=None, compare=False)
+    links: tuple[str, ...] = field(default=(), compare=False)
+
     @property
     def topic(self):
-        return METADATA["topics"].get(self.heading)
+        return (
+            self.topic_override
+            or METADATA["topics"].get(self.heading)
+            or TOPIC_LABELS.get(self.heading.casefold())
+        )
 
     @property
     def geographic_exclusion(self):
@@ -41,7 +52,17 @@ class PolicyChunk:
 
     @property
     def related_topics(self):
-        return METADATA["related"].get(self.topic, ())
+        return self.links or METADATA["related"].get(self.topic, ())
+
+    def applicable(self, question):
+        markers = set(METADATA["illustration_headings"])
+        if self.topic == "illustration" or markers.intersection(
+            self.heading.casefold().split()
+        ):
+            return bool(
+                markers.intersection(re.findall(r"[a-z]+", question.casefold()))
+            )
+        return True
 
     @property
     def citation(self) -> str:
@@ -188,3 +209,29 @@ if __name__ == "__main__":
     for chunk in chunks:
         print(chunk.citation, chunk.heading)
     print(f"{len(chunks)} chunks")
+
+
+def product_pattern(*, short=False):
+    labels = {c.plan_name.casefold() for c in load_chunks()}
+    if short:
+        labels.update(
+            alias.casefold()
+            for alias, name in METADATA["aliases"].items()
+            if name.casefold() in labels
+        )
+    return (
+        "(?:"
+        + "|".join(re.escape(label) for label in sorted(labels, key=len, reverse=True))
+        + ")"
+    )
+
+
+def short_name(name):
+    return next(
+        (
+            alias.casefold()
+            for alias, full in METADATA["aliases"].items()
+            if full.casefold() == name.casefold()
+        ),
+        name.casefold(),
+    )

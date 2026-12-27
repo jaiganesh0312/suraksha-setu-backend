@@ -1,6 +1,7 @@
 """Lazy clients shared by request threads. Never include AWS payloads in errors."""
 
-from threading import Lock
+import os
+from threading import BoundedSemaphore, Lock
 
 import boto3
 from botocore.config import Config
@@ -8,6 +9,10 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 _clients = {}
 _lock = Lock()
+_CAPACITY = int(os.getenv("AWS_INFERENCE_CONCURRENCY", "8"))
+if not 1 <= _CAPACITY <= 64:
+    raise ValueError("AWS_INFERENCE_CONCURRENCY must be between 1 and 64")
+_slots = BoundedSemaphore(_CAPACITY)
 
 
 class ServiceUnavailable(OSError):
@@ -22,7 +27,7 @@ def client(service):
                 config=Config(
                     connect_timeout=3,
                     read_timeout=10,
-                    max_pool_connections=32,
+                    max_pool_connections=max(32, _CAPACITY),
                     retries={"total_max_attempts": 1},
                 ),
             )
@@ -30,6 +35,16 @@ def client(service):
 
 
 def call(service, operation, **params):
+    # Avoid an unbounded queue when AWS is slow. Preserve the normal fallback path.
+    if not _slots.acquire(timeout=0.25):
+        raise ServiceUnavailable(service)
+    try:
+        return _request(service, operation, **params)
+    finally:
+        _slots.release()
+
+
+def _request(service, operation, **params):
     try:
         return getattr(client(service), operation)(**params)
     except ClientError as exc:

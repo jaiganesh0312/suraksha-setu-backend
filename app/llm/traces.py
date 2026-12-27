@@ -16,10 +16,7 @@ def redact(raw):
     public.update({"status", "citation_ids", "answer", "answered", "abstained"})
 
     terms = {
-        "setu",
-        "basic",
-        "family",
-        "senior",
+        *(word.casefold() for c in load_chunks() for word in c.plan_name.split()),
         "co",
         "payment",
         "copay",

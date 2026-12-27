@@ -16,10 +16,12 @@ from redis.exceptions import RedisError
 from redis.retry import Retry
 
 from app.rag.chunk import METADATA, POLICIES
+from app.rag.metadata import manifest
+from app.rag.settings import settings as retrieval
 
 log = logging.getLogger(__name__)
 TTL = 300
-PREFIX = "suraksha:public:v1:"
+PREFIX = "suraksha:public:v2:"
 
 
 class CacheSettings(BaseSettings):
@@ -73,9 +75,23 @@ class PublicCache:
         )
 
     def key(self, text, mode, paths=()):
-        files = [fingerprint(path) for path in sorted(paths or POLICIES.glob("*.md"))]
+        files = [
+            fingerprint(file)
+            for path in sorted(paths or POLICIES.glob("*.md"))
+            for file in (path, manifest(path))
+            if file.is_file()
+        ]
         payload = json.dumps(
-            [self.namespace, text, mode, files, METADATA], sort_keys=True
+            [
+                self.namespace,
+                text,
+                mode,
+                files,
+                METADATA,
+                retrieval.min_cosine,
+                retrieval.hnsw,
+            ],
+            sort_keys=True,
         )
         return PREFIX + sha256(payload.encode()).hexdigest()
 

@@ -3,6 +3,7 @@
 import re
 
 from app.db.policies import search
+from app.rag.chunk import short_name
 
 CATALOG_QUESTION = re.compile(
     r"\b(?:which (?:health )?(?:insurance )?(?:policy plans?|polic(?:y|ies)|plans?)|all (?:three )?plans)\b",
@@ -20,7 +21,7 @@ def resolve_plans(question, catalog, *, owned=None, compare_all=False):
     comparison = bool(
         re.search(r"\b(compare|versus|vs|difference|between|comparison)\b", q)
     )
-    aliases = {name.casefold().removeprefix("setu ") for name in catalog}
+    aliases = {short_name(name) for name in catalog}
     mentioned = {word for word in aliases if re.search(rf"\b{re.escape(word)}\b", q)}
     comparison = comparison or (
         len(mentioned) > 1 and bool(re.search(r"\b(and|or)\b", q))
@@ -28,7 +29,7 @@ def resolve_plans(question, catalog, *, owned=None, compare_all=False):
     names = []
     for name, scope in catalog.items():
         full = name.casefold()
-        short = full.removeprefix("setu ")
+        short = short_name(full)
         if (
             re.search(rf"\b{re.escape(full)}\b", q)
             or (

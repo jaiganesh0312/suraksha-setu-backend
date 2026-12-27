@@ -2,6 +2,8 @@
 
 import re
 
+from app.rag.chunk import product_pattern
+
 _SHOW = r"(?:show|list|display|view|get|check|tell)(?: me)?"
 _WHAT = r"(?:what is|what's)"
 _BILL = r"(?:(?:premium )?(?:instalment|payment)|premium)"
@@ -343,7 +345,7 @@ _PUBLIC_TERMS = re.compile(
 
 def public_terms(text):
     q = normalized(text)
-    q = re.sub(r"\bsetu (?:basic|family|senior)\b(?: plan)?", "the plan", q)
+    q = re.sub(rf"\b{product_pattern()}\b(?: plan)?", "the plan", q)
     q = re.sub(
         r"^(?:i want to buy |i'm interested in |i am interested in )?the plan[.,:!?] +",
         "",

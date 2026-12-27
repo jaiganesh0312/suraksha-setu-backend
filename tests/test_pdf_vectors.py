@@ -17,14 +17,21 @@ def sample():
 
 
 def test_no_spend_on_missing_evidence_or_table(monkeypatch):
-    backend = Mock()
+    backend = Mock(pdf_vectors=True)
     connect = Mock(side_effect=AssertionError)
     monkeypatch.setattr(policies, "connect", connect)
     a, b = sample()
-    for hits in ([], [a], [replace(a, text="Age | Rate"), b]):
-        assert pdf_vectors.rerank("query", hits, backend) == hits
-    with pytest.raises(ValueError, match="Mixed PDF"):
-        pdf_vectors.rerank("query", [a, replace(b, version="1.0")], backend)
+
+    def lookup(chunks, query):
+        return pdf_vectors.retrieve_documents(
+            query, [documents.Index(chunks)], backend
+        )[0]
+
+    assert not lookup([], "query")
+    table = replace(a, text="Age | Rate")
+    assert lookup([table, b], "rate") == [table]
+    with pytest.raises(ValueError, match="Mixed document"):
+        lookup([a, replace(b, version="1.0")], "query")
     backend.redact.assert_not_called()
 
 
@@ -35,7 +42,7 @@ def test_pdf_vector_ranking_and_stale_fallback(monkeypatch):
     a, b = sample()
     vector = [1.0] + [0.0] * 1023
     other = [0.0, 1.0] + [0.0] * 1022
-    backend = Mock()
+    backend = Mock(pdf_vectors=True)
     backend.redact.return_value = "safe"
     backend.embed_query.return_value = {"embedding": vector, "inputTextTokenCount": 1}
     with policies.connect() as conn, conn.transaction(force_rollback=True):
@@ -48,11 +55,22 @@ def test_pdf_vector_ranking_and_stale_fallback(monkeypatch):
                 (b, embed.key(b.embedding_text), vector),
             ],
         )
-        assert pdf_vectors.rerank("query", [a, b], backend) == [b, a]
+        assert not pdf_vectors.ready(conn, [a])  # A removed clause is still indexed.
+        assert not pdf_vectors.ready(conn, [a, replace(b, part=2)])
+        index = documents.Index([a, b])
+        assert index.search("first") == [a]
+        # Dense match b is outside the lexical candidates.
+        assert pdf_vectors.retrieve_documents("first", [index], backend) == [[b, a]]
+        assert pdf_vectors.retrieve_documents("synonym", [index], backend) == [[b]]
+        backend.embed_query.reset_mock()
+        backend.redact.reset_mock()
+        assert pdf_vectors.retrieve_documents("clause", [index], backend) == [[b, a]]
         backend.embed_query.assert_called_once_with("safe")
         stale = [replace(a, text="New clause"), b]
-        assert pdf_vectors.rerank("query", stale, backend) == stale
-        backend.redact.assert_called_once_with("query")
+        assert pdf_vectors.retrieve_documents(
+            "clause", [documents.Index(stale)], backend
+        ) == [stale]
+        backend.redact.assert_called_once_with("clause")
 
 
 @pytest.mark.skipif(not documents.ROOT.exists(), reason="external PDF corpus")

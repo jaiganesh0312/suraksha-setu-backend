@@ -9,14 +9,184 @@
     "Waiting periods": "wait",
     "Co-payment": "copay",
     "Exclusions": "exclusion",
-    "Premium payment and installments": "premium"
+    "Premium payment and installments": "premium",
+    "Definitions": "definitions",
+    "Eligibility": "eligibility",
+    "Claims": "claims",
+    "Cancellation": "cancellation",
+    "Grievances": "grievances",
+    "Room rent": "room",
+    "Road Ambulance": "ambulance",
+    "Maternity": "maternity",
+    "Initial Waiting Period": "wait",
+    "Pre-Existing Diseases": "wait",
+    "Day Care Treatment": "day_care"
   },
   "related": {
-    "room": ["sum_insured", "wait", "copay", "exclusion"],
-    "ambulance": ["wait", "copay", "exclusion"],
-    "maternity": ["wait", "copay", "exclusion"],
-    "hospitalisation": ["wait", "copay", "exclusion"],
-    "day_care": ["wait", "copay", "exclusion"]
+    "room": [
+      "sum_insured",
+      "wait",
+      "copay",
+      "exclusion"
+    ],
+    "ambulance": [
+      "wait",
+      "copay",
+      "exclusion"
+    ],
+    "maternity": [
+      "wait",
+      "copay",
+      "exclusion"
+    ],
+    "hospitalisation": [
+      "wait",
+      "copay",
+      "exclusion"
+    ],
+    "day_care": [
+      "wait",
+      "copay",
+      "exclusion"
+    ]
   },
-  "geographic_exclusions": ["treatment outside India"]
+  "geographic_exclusions": [
+    "treatment outside India"
+  ],
+  "aliases": {
+    "Basic": "Setu Basic",
+    "Family": "Setu Family",
+    "Senior": "Setu Senior"
+  },
+  "benefit_context": [
+    "sum insured",
+    "day care",
+    "cataract",
+    "waiting period",
+    "exclusions",
+    "hospitalisation",
+    "cancellation",
+    "maternity",
+    "room rent",
+    "ambulance",
+    "dental",
+    "pre-existing conditions",
+    "pre-existing diseases",
+    "co-payment",
+    "premium installment",
+    "premium installments",
+    "lowest premium"
+  ],
+  "dental_exceptions": [
+    "dental treatment, unless needed after an accident"
+  ],
+  "preexisting_prefixes": {
+    "definitions": "Pre-existing disease means ",
+    "wait": "Pre-existing diseases are covered after "
+  },
+  "suggestions": {
+    "what are the exclusions?": "exclusion",
+    "how do i file a claim?": "claims",
+    "is maternity covered?": "maternity",
+    "what is the waiting period for pre-existing conditions?": "wait",
+    "what is the room rent limit?": "room"
+  },
+  "vocabulary": {
+    "hospitalisation": [
+      "hospitalization",
+      "inpatient stay",
+      "hospital stay",
+      "inpatient admission"
+    ],
+    "maternity": [
+      "pregnancy",
+      "childbirth",
+      "giving birth",
+      "child birth",
+      "giving birth to a child",
+      "delivery expenses"
+    ],
+    "co-payment": [
+      "copayment",
+      "copay",
+      "co-pay",
+      "patient share",
+      "insured share"
+    ],
+    "exclusions": [
+      "excluded",
+      "excludes",
+      "not covered",
+      "exclusion"
+    ],
+    "notified": [
+      "report",
+      "reported",
+      "notify",
+      "notification",
+      "inform",
+      "informed"
+    ],
+    "reimbursement": [
+      "reimburse",
+      "reimbursed",
+      "repayment"
+    ],
+    "premium": [
+      "premiums"
+    ],
+    "waiting period": [
+      "waiting time",
+      "wait period"
+    ],
+    "pre-existing disease": [
+      "pre-existing illness",
+      "prior condition",
+      "existing ailment"
+    ],
+    "sum insured": [
+      "sum assured",
+      "coverage amount",
+      "annual cover"
+    ],
+    "limit": [
+      "cap",
+      "ceiling",
+      "allowance",
+      "maximum benefit"
+    ],
+    "ambulance": [
+      "emergency transport"
+    ],
+    "room rent": [
+      "room charges",
+      "bed charges"
+    ],
+    "renewal": [
+      "renew",
+      "renewing"
+    ],
+    "cancellation": [
+      "cancel",
+      "cancelling"
+    ],
+    "network hospital": [
+      "empanelled hospital",
+      "in-network hospital"
+    ],
+    "entry": [
+      "joining",
+      "enrolment",
+      "enrollment"
+    ],
+    "day": [
+      "daily"
+    ]
+  },
+  "illustration_headings": [
+    "illustration",
+    "illustrations",
+    "example",
+    "examples"
+  ]
 }

@@ -17,15 +17,15 @@ RATE = r"([0-9]{1,3}|ten|twenty|thirty)\s*(?:%|percent|per cent)"
 COPAY = r"co[- ]?pay(?:ment)?"
 # Section, units and rate period must agree. Compound conditions stay verbatim.
 LIMITS = {
-    "3": (
+    "sum_insured": (
         rf"the sum insured is {MONEY} per policy year",
         rf"(?:(?:annual )?sum insured(?: is|:)? )?{MONEY} (?:per policy year|annually)",
     ),
-    "4.1": (
+    "room": (
         rf"room rent is covered up to: {MONEY} per day",
         rf"(?:(?:room rent|room cap)(?: is|:)? )?(?:up to )?{MONEY}\s*(?:per day|/day|a day)",
     ),
-    "4.3": (
+    "ambulance": (
         rf"road ambulance is covered up to {MONEY} per hospitalisation",
         rf"(?:road ambulance(?: limit)?(?: is|:)? )?(?:up to )?{MONEY} per hospitali[sz]ation",
     ),
@@ -34,18 +34,18 @@ LIMITS = {
 # Match the entire source before allowing any capture to stand alone. An added
 # sentence (e.g. a new exception) requires review before we can shorten it.
 STANDALONE = {
-    "1": (
+    "definitions": (
         r"(Hospitalisation means [^.]+\.) "
         r"(Pre-existing disease means [^.]+\.) "
         r"(Co-payment means [^.]+\.)"
     ),
-    "2": r"(Entry age is [^.]+\.) (The policy term is [^.]+\.)",
-    "5": (
+    "eligibility": r"(Entry age is [^.]+\.) (The policy term is [^.]+\.)",
+    "wait": (
         r"No illness is covered in the first \d+ days\. This does not apply to accidents\. "
         r"(Pre-existing diseases are covered after \d+ months of continuous cover\.)"
     ),
-    "8": r"(Cashless: [^.]+\.) (Reimbursement: [^.]+\.)",
-    "11": (
+    "claims": r"(Cashless: [^.]+\.) (Reimbursement: [^.]+\.)",
+    "premium": (
         r"You can pay [^.]+\. For new purchases, [^.]+\. For each [^.]+\. "
         r"Scale each payment [^.]+\. Existing schedules stay unchanged\. "
         r"(If you miss a premium payment, [^.]+\.) "
@@ -67,10 +67,10 @@ def room_rent_comparison(clauses: list[PolicyChunk]) -> str | None:
     daily = []
     rooms = []
     for clause in clauses:
-        if clause.section != "4.1":
+        if clause.topic != "room":
             return None
         text = normalize(clause.text)
-        match = re.fullmatch(LIMITS["4.1"][0], text)
+        match = re.fullmatch(LIMITS["room"][0], text)
         if match:
             daily.append((amount(match[1]), clause))
         elif text == "room rent is covered up to: single private room":
@@ -148,7 +148,7 @@ def verified_text(question: str, chunk: PolicyChunk, candidate: str) -> str | No
     exact = quote == wording
     source = normalize(chunk.text)
     text = normalize(candidate).removeprefix(chunk.plan_name.casefold() + ": ")
-    if chunk.section == "6":
+    if chunk.topic == "copay":
         rate = re.fullmatch(
             r"a co-payment of ([0-9]{1,3})% applies to every admissible claim", source
         )
@@ -161,12 +161,12 @@ def verified_text(question: str, chunk: PolicyChunk, candidate: str) -> str | No
             return chunk.text
     if exact:
         return chunk.text
-    if chunk.section in STANDALONE:
-        match = re.fullmatch(STANDALONE[chunk.section], wording)
+    if chunk.topic in STANDALONE:
+        match = re.fullmatch(STANDALONE[chunk.topic], wording)
         if match:
             return next((s for s in match.groups() if s == quote), None)
-    if chunk.section in LIMITS:
-        original, paraphrase = LIMITS[chunk.section]
+    if chunk.topic in LIMITS:
+        original, paraphrase = LIMITS[chunk.topic]
         actual = re.fullmatch(original, source)
         proposed = re.fullmatch(paraphrase, text) or re.fullmatch(original, text)
         if actual and proposed and amount(actual[1]) == amount(proposed[1]):

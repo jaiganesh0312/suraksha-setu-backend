@@ -1,10 +1,15 @@
 """Public response cache, paid turn reservations and content-free request metrics."""
 
 import logging
+import os
+from collections import deque
 from contextlib import contextmanager
+from math import ceil
+from threading import Lock
 from time import monotonic
 from uuid import uuid4
 
+import anyio
 import psycopg
 from fastapi import HTTPException
 from psycopg_pool import PoolTimeout, TooManyRequests
@@ -20,6 +25,30 @@ DB_ERRORS = (psycopg.Error, PoolTimeout, TooManyRequests)
 cache: PublicCache = configured_cache()
 
 
+def chat_limiter():
+    size = int(os.getenv("CHAT_CONCURRENCY", "16"))
+    if not 1 <= size <= 128:
+        raise ValueError("CHAT_CONCURRENCY must be between 1 and 128")
+    return anyio.CapacityLimiter(size)
+
+
+class LatencyWindow:
+    """Per-worker rolling request latency, without identifiers or message content."""
+
+    def __init__(self, size=256):
+        self.samples = deque(maxlen=size)
+        self.lock = Lock()
+
+    def observe(self, duration):
+        with self.lock:
+            self.samples.append(duration)
+            samples = sorted(self.samples)
+        return samples[ceil(0.95 * len(samples)) - 1]
+
+
+latency = LatencyWindow()
+
+
 class Trace:
     def __init__(self):
         self.id = uuid4().hex
@@ -28,6 +57,10 @@ class Trace:
         self.ai = "skipped"
         self.pdf_fallback = False
         self.path = "error"
+        self.citations = 0
+        self.outcome = "error"
+        self.fallback = "none"
+        self.lock = Lock()
 
     @contextmanager
     def stage(self, name):
@@ -35,26 +68,45 @@ class Trace:
         try:
             yield
         finally:
-            self.stages[name] = round((monotonic() - start) * 1000, 1)
+            self.duration(name, start)
+
+    def duration(self, name, start):
+        with self.lock:
+            self.stages[name] = round(
+                self.stages.get(name, 0) + (monotonic() - start) * 1000, 1
+            )
 
 
 async def trace_chat(request, call_next):
     if request.url.path != "/chat":
         return await call_next(request)
     request.state.trace = trace = Trace()
-    with trace.stage("total"):
-        response = await call_next(request)
+    try:
+        with trace.stage("total"):
+            response = await call_next(request)
+    except Exception as exc:
+        log.error(
+            "chat request=%s failure=%s ms=%s",
+            trace.id,
+            type(exc).__name__,
+            trace.stages,
+        )
+        raise
     response.headers["X-Request-ID"] = trace.id
     response.headers["Server-Timing"] = ", ".join(
         f"{k};dur={v}" for k, v in trace.stages.items()
     )
     log.info(
-        "chat request=%s status=%d path=%s cache=%s ai=%s ms=%s",
+        "chat request=%s status=%d path=%s cache=%s ai=%s outcome=%s citations=%d fallback=%s p95_ms=%s ms=%s",
         trace.id,
         response.status_code,
         trace.path,
         trace.cache,
         trace.ai,
+        trace.outcome,
+        trace.citations,
+        trace.fallback,
+        latency.observe(trace.stages["total"]),
         trace.stages,
     )
     return response

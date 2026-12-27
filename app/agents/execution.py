@@ -110,8 +110,8 @@ def owned_question(owner, text, catalog):
     if not n:
         # Hosted intent classification can resolve an indirect or misspelled
         # reference. Bind only the verified active plan, never a model-supplied ID.
-        if re.search(
-            r"\b(?:old|previous|prior|expired|former|historical|setu)\b",
+        if any(name.casefold() in text.casefold() for name in catalog) or re.search(
+            r"\b(?:old|previous|prior|expired|former|historical)\b",
             text,
             re.IGNORECASE,
         ):

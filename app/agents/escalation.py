@@ -3,6 +3,7 @@
 import re
 
 from app.mcp_server import server
+from app.rag.chunk import product_pattern
 
 _REQUEST = re.compile(
     r"(?:please )?(?:(?:can|could|would) you (?:please )?)?"
@@ -13,7 +14,7 @@ _REQUEST = re.compile(
 )
 _HELP = re.compile(
     r"how (?:do i|can i|to) (?:(?:raise|file|open|create) a (?:support )?ticket|contact (?:customer )?support)"
-    r"(?: (?:for|under|with) setu (?:basic|family|senior))?",
+    rf"(?: (?:for|under|with) {product_pattern()})?",
     re.IGNORECASE,
 )
 

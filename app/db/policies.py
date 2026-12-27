@@ -12,6 +12,7 @@ from psycopg_pool import ConnectionPool
 
 from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import CACHE, MODEL, key, validate
+from app.rag.settings import settings
 
 SOCKET = Path.home() / ".local/share/suraksha-setu"
 
@@ -88,7 +89,7 @@ def load_snapshot(conn, rows):
         cur.execute("""ALTER TABLE chunks ADD COLUMN IF NOT EXISTS fts tsvector
             GENERATED ALWAYS AS (to_tsvector('english', heading || ' ' || body)) STORED""")
         cur.execute("CREATE INDEX IF NOT EXISTS chunks_fts ON chunks USING gin(fts)")
-        if os.getenv("POLICY_HNSW") == "1":
+        if settings.hnsw:
             cur.execute(
                 "CREATE INDEX IF NOT EXISTS chunks_cosine ON chunks USING hnsw(embedding vector_cosine_ops)"
             )
@@ -126,15 +127,26 @@ def load_snapshot(conn, rows):
 def search(conn, vector, *, plan_id: str, version: str, limit: int = 5):
     if not plan_id or not version or not 1 <= limit <= 100:
         raise ValueError("Supply a plan, version and limit from 1 to 100")
-    results = conn.execute(
-        """
+    # Iterative scans refill filtered nearest-neighbour results on pgvector 0.8+.
+    if settings.hnsw:
+        conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
+    # An explicit materialized scope prevents a pre-existing ANN index from
+    # changing exact-mode results when a deployment switches back.
+    query = """
         SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,clause_id,
                embedding <=> %s::vector AS distance
         FROM chunks WHERE plan_id=%s AND version=%s AND model=%s
-        ORDER BY distance, section, part LIMIT %s
-    """,
-        (json.dumps(vector, allow_nan=False), plan_id, version, MODEL, limit),
-    )
+        ORDER BY distance LIMIT %s
+    """
+    params = (json.dumps(vector, allow_nan=False), plan_id, version, MODEL, limit)
+    if not settings.hnsw:
+        query = """WITH scoped AS MATERIALIZED (
+              SELECT * FROM chunks WHERE plan_id=%s AND version=%s AND model=%s)
+              SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,clause_id,
+                     embedding <=> %s::vector AS distance
+              FROM scoped ORDER BY distance,section,part LIMIT %s"""
+        params = (plan_id, version, MODEL, params[0], limit)
+    results = conn.execute(query, params)
     return [(PolicyChunk(*row[:-1]), 1 - row[-1]) for row in results]
 
 

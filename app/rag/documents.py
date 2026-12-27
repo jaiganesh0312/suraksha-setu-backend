@@ -1,51 +1,98 @@
 """Offline search over public policy wordings. Never index evaluation labels."""
 
 import math
-import os
 import re
 import subprocess
 from collections import Counter, defaultdict
 from functools import lru_cache
-from pathlib import Path
 
-from .chunk import PolicyChunk
+from app.rag.vocabulary import normalize_terms
 
-ROOT = Path(
-    os.getenv(
-        "POLICY_PDF_DIR", Path(__file__).resolve().parents[3] / "files/all_policies"
-    )
-)
+from .chunk import PolicyChunk, load_chunks
+from .metadata import descriptor, manifest, parse
+from .settings import settings
+
+ROOT = settings.pdf_dir
 NUMBERED = re.compile(r"^(\d+(?:\.\d+)*)\.? +([A-Za-z].*)$")
 STOP = set(
-    """a an and are as at be by can cover covered do does for from how i in is it long many must of on or plan policy the to under up what when where which will with would benefit provide applies amount much that about policies has only compare vs versus between if""".split()  # noqa: SIM905
+    """a an and are as at be by can cover covered do does for from how i in is it long many must of on or plan policy the to under up what when where which will with would benefit provide applies amount much that about policies has only compare vs versus between if tell me explain please show about would could should pay get need do give details kindly""".split()  # noqa: SIM905
 )
+
+
+def normalized_label(label):
+    return re.sub(r"[ _-]+", " ", label.casefold()).strip()
 
 
 def catalog():
     paths = {}
-    for path in sorted(ROOT.glob("*_*.pdf")):
-        code = path.stem.split("_", 1)[0]
-        if code in paths:
-            raise ValueError("Multiple PDF versions for the same product")
+    reserved = {c.plan_id.casefold() for c in load_chunks()}
+    aliases = {
+        normalized_label(label)
+        for c in load_chunks()
+        for label in (c.plan_name, c.plan_id)
+    }
+    for path in sorted(ROOT.iterdir() if ROOT.is_dir() else ()):
+        if path.suffix.lower() not in {".md", ".pdf", ".txt"} or not path.is_file():
+            continue
+        spec = descriptor(path)
+        if not spec and (path.suffix.lower() != ".pdf" or "_" not in path.stem):
+            continue
+        code = spec.plan_id if spec else path.stem.split("_", 1)[0]
+        names = {normalized_label(n) for n in names_for(path, code)}
+        if not all(names):
+            raise ValueError("Empty public product code or alias")
+        if code.casefold() in reserved or names & aliases:
+            raise ValueError("Duplicate public product code or alias")
+        reserved.add(code.casefold())
+        aliases.update(names)
         paths[code] = path
     return paths
 
 
+def names_for(path, code):
+    spec = descriptor(path)
+    if spec:
+        return [spec.plan_name, code, *spec.aliases]
+    return [path.stem.split("_", 1)[1].replace("_", " "), code]
+
+
+def labels():
+    return {
+        label for code, path in catalog().items() for label in names_for(path, code)
+    }
+
+
 def identify(question):
     paths = catalog()
-    found = []
-    for code, path in sorted(paths.items()):
-        name = path.stem.split("_", 1)[1]
-        pattern = (
-            r"\b(?:"
-            + re.escape(code)
-            + "|"
-            + r"[ _-]+".join(map(re.escape, re.split("[_-]", name)))
-            + r")\b"
+    labels = {
+        normalized_label(name): path
+        for code, path in paths.items()
+        for name in names_for(path, code)
+    }
+    if not labels:
+        return []
+    # One longest-first pass avoids consuming a short alias inside another product.
+    pattern = (
+        r"\b(?:"
+        + "|".join(
+            r"[ _-]+".join(map(re.escape, name.split(" ")))
+            for name in sorted(labels, key=len, reverse=True)
         )
-        question, count = re.subn(pattern, " ", question, flags=re.IGNORECASE)
-        if count:
+        + r")\b"
+    )
+    found = []
+
+    def remove(match):
+        path = labels[normalized_label(match[0])]
+        if path not in found:
             found.append(path)
+        return " "
+
+    question = re.sub(pattern, remove, question, flags=re.IGNORECASE)
+    if not found and any(
+        c.plan_name.casefold() in question.casefold() for c in load_chunks()
+    ):
+        return []
     if not found and re.match(
         r"(?i)^which (?:\w+ )?polic(?:y|ies)\b(?! plans?\b)", question
     ):
@@ -55,13 +102,50 @@ def identify(question):
     return []
 
 
-def extract(path):
+def scoped_indices(matches):
+    """Resolve explicit cross-format comparisons without expanding a named subset."""
+    query = matches[0][1]
+    indices = [index(path) for path, _ in matches]
+    chunks = load_chunks()
+    names = {c.plan_name for c in chunks}
+    selected = [
+        name
+        for name in sorted(names)
+        if re.search(rf"\b{re.escape(name)}\b", query, re.IGNORECASE)
+    ]
+    if selected and not re.search(
+        r"\b(?:compare|between|versus|vs|difference|and|or)\b", query, re.IGNORECASE
+    ):
+        raise AmbiguousDocument("Specify a single product or request a comparison")
+    for name in selected:
+        query = re.sub(rf"\b{re.escape(name)}\b", " ", query, flags=re.IGNORECASE)
+        indices.append(Index(c for c in chunks if c.plan_name == name))
+    return query, indices
+
+
+class AmbiguousDocument(ValueError):
+    pass
+
+
+def extract(path, *, spec=None):
+    spec = spec or descriptor(path)
+    if spec and path.suffix.lower() != ".pdf":
+        yield from parse(spec, path, path.read_text(encoding="utf-8"))
+        return
+    opts = {"columns": ["-layout"], "flow": [], "reading_order": ["-raw"]}[
+        spec.layout if spec else "columns"
+    ]
     raw = subprocess.run(
-        ["pdftotext", "-layout", str(path.resolve()), "-"],
+        ["pdftotext", *opts, str(path.resolve()), "-"],
         capture_output=True,
         check=True,
         timeout=20,
     ).stdout.decode()
+    if spec:
+        if not raw.strip():
+            raise ValueError("No text layer. Supply a reviewed OCR transcript.")
+        yield from parse(spec, path, raw)
+        return
     cover, body = raw.split("\f", 1)
     name = cover.strip().splitlines()[0].strip()
     code = path.stem.split("_")[0]
@@ -127,7 +211,9 @@ def extract(path):
 def terms(text):
     return {
         word.removesuffix("s")
-        for word in re.findall(r"[a-z]+-h\d+|\d[\d,]*\d|[a-z0-9]+", text.casefold())
+        for word in re.findall(
+            r"[a-z]+-h\d+|\d[\d,]*\d|[a-z0-9]+", normalize_terms(text.casefold())
+        )
         if word not in STOP
     }
 
@@ -164,6 +250,8 @@ class Index:
         hits = []
         for i, _ in scores.most_common():
             c = self.chunks[i]
+            if not c.applicable(question):
+                continue
             if required_ids and not required_ids.issubset(terms(c.text)):
                 continue
             if matched[i] < len(query) * 0.4:
@@ -183,8 +271,19 @@ def snapshot(path, mtime):
     return Index(extract(path))
 
 
+def index(path):
+    sidecar = manifest(path)
+    return snapshot(
+        path,
+        (
+            path.stat().st_mtime_ns,
+            sidecar.stat().st_mtime_ns if sidecar.exists() else None,
+        ),
+    )
+
+
 def search(path, query):
-    return snapshot(path, path.stat().st_mtime_ns).search(query)
+    return index(path).search(query)
 
 
 def comparison(question, primary):
