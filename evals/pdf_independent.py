@@ -5,6 +5,7 @@ import json
 import os
 from collections import Counter
 from pathlib import Path
+from time import monotonic, sleep
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
@@ -63,10 +64,14 @@ def run(live, path=CASES):
     cases, sources = load(path)
     enabled = str(live).lower()
     totals = Counter()
+    paths = Counter()
+    extra_refs = Counter()
+    next_turn = 0.0
     with (
         patch.dict(
             os.environ,
             CHAT_ENABLED="true",
+            CHAT_GUEST_AI_TURNS=str(sum(map(len, cases.values()))),
             LLM_ENABLED=enabled,
             LLM_PROVIDER="bedrock",
             LLM_ROUTES="{}",
@@ -87,6 +92,8 @@ def run(live, path=CASES):
         for category, rows in cases.items():
             counts = Counter()
             for i, (question, expected) in enumerate(rows, 1):
+                if live and next_turn > monotonic():
+                    sleep(max(0, next_turn - monotonic()))
                 calls.reset_mock()
                 response = http.post("/chat", json={"message": question})
                 response.raise_for_status()
@@ -95,7 +102,11 @@ def run(live, path=CASES):
                 counts[outcome] += 1
                 operations = [c.args[1] for c in calls.call_args_list]
                 totals.update(operations)
+                paths[result["path"]] += 1
+                if "converse" in operations:
+                    next_turn = monotonic() + 2
                 refs = [f"{r['plan_id']}/{r['section']}" for r in result["citations"]]
+                extra_refs.update(set(refs) - expected.keys())
                 print(
                     category,
                     i,
@@ -107,6 +118,8 @@ def run(live, path=CASES):
                     flush=True,
                 )
             print(category, dict(counts))
+    print("Additional citations", dict(extra_refs))
+    print("Response paths", dict(paths))
     print("AWS operations", dict(totals))
     if live and not totals["converse"]:
         raise RuntimeError("No live generation observed")
@@ -122,5 +135,9 @@ if __name__ == "__main__":
     suite.add_argument(
         "--holdout", action="store_const", dest="suite", const="pdf_holdout.json"
     )
+    for name in ("broad", "reserve", "confirmation", "audit"):
+        suite.add_argument(
+            f"--{name}", action="store_const", dest="suite", const=f"pdf_{name}.json"
+        )
     args = parser.parse_args()
     run(args.live, CASES.with_name(args.suite) if args.suite else CASES)

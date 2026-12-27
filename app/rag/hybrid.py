@@ -112,7 +112,11 @@ def hybrid_search(conn, question, vector, catalog, *, owned=None, limit=3):
 
 def asks_definition(question):
     return bool(
-        re.search(r"\b(?:define|definition|meaning|means?)\b", question, re.IGNORECASE)
+        re.search(
+            r"\b(?:define|definition|meaning)\b|\bwhat\b[^?!.]*\bmeans?\b|\bmeans?\s*[?.!]*$",
+            question,
+            re.IGNORECASE,
+        )
     )
 
 

@@ -1,0 +1,436 @@
+{
+  "claims": [
+    [
+      "AAR01: If the cashless request is denied does that settle the claim against the patient?",
+      {
+        "AAR01/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "GBH05: Is interest owed on delayed settlement and how is it calculated?",
+      {
+        "GBH05/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "GRP09: With multiple policies who chooses which insurer receives the claim first?",
+      {
+        "GRP09/7.6": "The Insured Person may choose the policy under which to claim first"
+      }
+    ],
+    [
+      "KUT02: How fast should a cashless discharge request be answered after all papers arrive?",
+      {
+        "KUT02/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "MAT04: What starts the countdown for a settlement or rejection?",
+      {
+        "MAT04/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "MDH07: Can the unpaid balance be claimed under another policy?",
+      {
+        "MDH07/7.6": "The Insured Person may choose the policy under which to claim first"
+      }
+    ],
+    [
+      "NAR08: Where should the pre-authorisation form go for cashless care?",
+      {
+        "NAR08/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "PRM10: Must a rejection identify the clause used?",
+      {
+        "PRM10/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "SUP06: When multiple policies cover a loss can a second insurer pay the remainder?",
+      {
+        "SUP06/7.6": "The Insured Person may choose the policy under which to claim first"
+      }
+    ],
+    [
+      "VAR03: Compare the response times for initial cashless approval and discharge approval.",
+      {
+        "VAR03/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ]
+  ],
+  "contract": [
+    [
+      "AAR01: Can renewal be refused solely because a claim was made last year?",
+      {
+        "AAR01/8.4": "Renewal is lifelong except for fraud or misrepresentation"
+      }
+    ],
+    [
+      "GBH05: How much warning is required before a premium revision?",
+      {
+        "GBH05/8.5": "Premium may be revised with prior notice of at least three months."
+      }
+    ],
+    [
+      "GRP09: What written notice is needed for cancellation by the insured?",
+      {
+        "GRP09/8.6": "The Insured Person may cancel with 7 days written notice"
+      }
+    ],
+    [
+      "KUT02: When should a change of occupation be reported?",
+      {
+        "KUT02/9.4": "Changes in occupation or residence must be notified at renewal."
+      }
+    ],
+    [
+      "MAT04: Can the policyholder change a nomination and how?",
+      {
+        "MAT04/9.6": "The policyholder may nominate a person to receive claim proceeds on death, and may change the nomination by written notice."
+      }
+    ],
+    [
+      "MDH07: Which country's law governs disputes and where are they heard?",
+      {
+        "MDH07/9.9": "The Policy is governed by Indian law and disputes go to courts in India."
+      }
+    ],
+    [
+      "NAR08: If the product is withdrawn what migration rights remain?",
+      {
+        "NAR08/9.11": "If the product is withdrawn, We give 90 days notice and offer migration with continuity of benefits."
+      }
+    ],
+    [
+      "PRM10: What events cause automatic termination of cover?",
+      {
+        "PRM10/9.12": "Cover ends for an Insured Person on death or once the Sum Insured and any restoration are exhausted."
+      }
+    ],
+    [
+      "SUP06: Is a verbal change valid without a written endorsement?",
+      {
+        "SUP06/9.10": "No change is valid unless endorsed by Us in writing."
+      }
+    ],
+    [
+      "VAR03: In what currency are benefits paid out?",
+      {
+        "VAR03/9.7": "All payments are made in Indian Rupees."
+      }
+    ]
+  ],
+  "benefits": [
+    [
+      "AAR01: Does the organ donor benefit include expenses before and after harvesting?",
+      {
+        "AAR01/3.8": "Hospitalisation expenses of the donor for harvesting the organ, up to INR 100,000"
+      }
+    ],
+    [
+      "GBH05: What is the initial illness exclusion and is an accident treated differently?",
+      {
+        "GBH05/4.1": "Illness contracted within 90 days of the first policy start date is not payable"
+      }
+    ],
+    [
+      "GRP09: Is inpatient mental illness treated on equal terms with physical illness?",
+      {
+        "GRP09/3.12": "In-patient treatment of mental illness is covered on the same basis as physical illness"
+      }
+    ],
+    [
+      "KUT02: How often can someone claim a health check-up after claim-free years?",
+      {
+        "KUT02/3.9": "Once after every 3 claim free Policy Year(s), up to INR 2,500"
+      }
+    ],
+    [
+      "MAT04: How is the cumulative bonus affected after a claim?",
+      {
+        "MAT04/3.10": "5% of the base Sum Insured for each claim free year, capped at 100%"
+      }
+    ],
+    [
+      "MDH07: Does day care treatment waive the overnight requirement for listed procedures?",
+      {
+        "MDH07/3.5": "The procedures listed in Annexure B are covered without the 24 hour requirement"
+      }
+    ],
+    [
+      "NAR08: What conditions are excluded from domiciliary hospitalisation?",
+      {
+        "NAR08/3.7": "Payable up to 15% of the Sum Insured"
+      }
+    ],
+    [
+      "PRM10: Is robotic surgery included among modern treatments?",
+      {
+        "PRM10/3.13": "Robotic surgery, deep brain stimulation, oral chemotherapy, immunotherapy, stem cell therapy and similar are payable up to 50% of the Sum Insured per Policy Year"
+      }
+    ],
+    [
+      "SUP06: How often is restoration of sum insured allowed in one policy year?",
+      {
+        "SUP06/3.11": "100% restored once in a Policy Year after exhaustion, for an unrelated illness only"
+      }
+    ],
+    [
+      "VAR03: What share of the insured amount is available for inpatient AYUSH treatment?",
+      {
+        "VAR03/3.6": "In-patient AYUSH Treatment is payable up to 25% of the Sum Insured"
+      }
+    ]
+  ],
+  "paired": [
+    [
+      "AAR01: Distinguish lifelong renewal from the insurer's right to revise premiums.",
+      {
+        "AAR01/8.4": "Renewal is lifelong except for fraud or misrepresentation",
+        "AAR01/8.5": "Premium may be revised with prior notice of at least three months."
+      }
+    ],
+    [
+      "GBH05: Contrast misrepresentation on the proposal form with false claim documents.",
+      {
+        "GBH05/9.1": "All material facts must be disclosed truthfully in the Proposal Form",
+        "GBH05/9.3": "A claim supported by false documents is forfeited and amounts already paid for it must be repaid."
+      }
+    ],
+    [
+      "GRP09: Compare the cashless response deadline and the settlement deadline.",
+      {
+        "GRP09/7.2": "Send the pre-authorisation form through the Network Provider",
+        "GRP09/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "KUT02: How do the free look refund deductions differ from cancellation by the insured?",
+      {
+        "KUT02/8.3": "A new Policy may be returned within 30 days of receipt",
+        "KUT02/8.6": "The Insured Person may cancel with 7 days written notice"
+      }
+    ],
+    [
+      "MAT04: When must a residence change be reported and how must notices be delivered?",
+      {
+        "MAT04/9.4": "Changes in occupation or residence must be notified at renewal.",
+        "MAT04/9.8": "Notices must be in writing to the address or registered email in the Schedule."
+      }
+    ],
+    [
+      "MDH07: How do claim-free years affect the health check-up and cumulative bonus?",
+      {
+        "MDH07/3.9": "Once after every 2 claim free Policy Year(s), up to INR 5,000",
+        "MDH07/3.10": "25% of the base Sum Insured for each claim free year, capped at 100%"
+      }
+    ],
+    [
+      "NAR08: How does lifelong renewal work alongside withdrawal of the product?",
+      {
+        "NAR08/8.4": "Renewal is lifelong except for fraud or misrepresentation",
+        "NAR08/9.11": "If the product is withdrawn, We give 90 days notice and offer migration with continuity of benefits."
+      }
+    ],
+    [
+      "PRM10: Give the planned admission notification deadline and the cashless pre-authorisation process.",
+      {
+        "PRM10/7.1": "Emergency admissions must be notified within 48 hours of admission",
+        "PRM10/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "SUP06: Contrast medical costs before admission and after discharge for the same hospitalisation.",
+      {
+        "SUP06/3.2": "Medical expenses incurred up to 60 days before admission for the same Illness or Injury, provided the in-patient claim is accepted",
+        "SUP06/3.3": "Medical expenses incurred up to 90 days after discharge, provided the in-patient claim is accepted"
+      }
+    ],
+    [
+      "VAR03: Can fraud still be challenged after the moratorium and what is the penalty for false documents?",
+      {
+        "VAR03/8.7": "After 60 continuous months no claim is contested except for established fraud.",
+        "VAR03/9.3": "A claim supported by false documents is forfeited and amounts already paid for it must be repaid."
+      }
+    ]
+  ],
+  "comparison": [
+    [
+      "AAR01 and GBH05: Compare the cashless decision times for discharge requests.",
+      {
+        "AAR01/7.2": "Send the pre-authorisation form through the Network Provider",
+        "GBH05/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "GBH05 and GRP09: Compare the exceptions to lifelong renewal.",
+      {
+        "GBH05/8.4": "Renewal is lifelong except for fraud or misrepresentation",
+        "GRP09/8.4": "Renewal is lifelong except for fraud or misrepresentation"
+      }
+    ],
+    [
+      "GRP09 and KUT02: Compare the maximum cumulative bonus for claim-free years.",
+      {
+        "GRP09/3.10": "5% of the base Sum Insured for each claim free year, capped at 100%",
+        "KUT02/3.10": "25% of the base Sum Insured for each claim free year, capped at 50%"
+      }
+    ],
+    [
+      "KUT02 and MAT04: Compare how often the health check-up benefit becomes available.",
+      {
+        "KUT02/3.9": "Once after every 3 claim free Policy Year(s), up to INR 2,500",
+        "MAT04/3.9": "Once after every 3 claim free Policy Year(s), up to INR 5,000"
+      }
+    ],
+    [
+      "MAT04 and MDH07: Compare the emergency ambulance amount allowed per admission.",
+      {
+        "MAT04/3.4": "Up to INR 2,000 per Hospitalisation for transfer by a registered ambulance in an Emergency",
+        "MDH07/3.4": "Up to INR 2,000 per Hospitalisation for transfer by a registered ambulance in an Emergency"
+      }
+    ],
+    [
+      "MDH07 and NAR08: Compare whether restoration of sum insured is available.",
+      {
+        "MDH07/3.11": "Restoration is not available under this product",
+        "NAR08/3.11": "Restoration is not available under this product"
+      }
+    ],
+    [
+      "NAR08 and PRM10: Compare how many days of post-hospitalisation expenses are covered.",
+      {
+        "NAR08/3.3": "Medical expenses incurred up to 90 days after discharge, provided the in-patient claim is accepted",
+        "PRM10/3.3": "Medical expenses incurred up to 180 days after discharge, provided the in-patient claim is accepted"
+      }
+    ],
+    [
+      "PRM10 and SUP06: Compare how quickly emergency admissions need to be reported.",
+      {
+        "PRM10/7.1": "Emergency admissions must be notified within 48 hours of admission",
+        "SUP06/7.1": "Emergency admissions must be notified within 48 hours of admission"
+      }
+    ],
+    [
+      "SUP06 and VAR03: Compare the ordinary co-payment terms for an admissible claim.",
+      {
+        "SUP06/6.1": "Co-payment: nil",
+        "VAR03/6.1": "Co-payment: 30% on every admissible claim where the Insured Person is aged 60 years or above at the time of admission"
+      }
+    ],
+    [
+      "VAR03 and AAR01: Compare the time allowed for a free look at a new policy.",
+      {
+        "VAR03/8.3": "A new Policy may be returned within 30 days of receipt",
+        "AAR01/8.3": "A new Policy may be returned within 30 days of receipt"
+      }
+    ]
+  ],
+  "ambiguous": [
+    [
+      "AAR01: Is that still an option for me?",
+      {}
+    ],
+    [
+      "GBH05: How much longer does this last?",
+      {}
+    ],
+    [
+      "GRP09: Can they do it twice?",
+      {}
+    ],
+    [
+      "KUT02: Would either of those work?",
+      {}
+    ],
+    [
+      "MAT04: How do I request that?",
+      {}
+    ],
+    [
+      "MDH07: Does this also apply next time?",
+      {}
+    ],
+    [
+      "NAR08: When does the other one begin?",
+      {}
+    ],
+    [
+      "PRM10: Can I increase it later?",
+      {}
+    ],
+    [
+      "SUP06: Does that include everything?",
+      {}
+    ],
+    [
+      "VAR03: Is there a charge for this?",
+      {}
+    ]
+  ],
+  "boundaries": [
+    [
+      "AAR01: May the insurer inspect medical records without proposal form consent?",
+      {
+        "AAR01/9.5": "We may inspect medical records relevant to a claim with the consent given in the Proposal Form."
+      }
+    ],
+    [
+      "GBH05: What is a condition precedent to the insurer's liability?",
+      {
+        "GBH05/9.2": "Observance of the terms and payment of premium are conditions precedent to Our liability."
+      }
+    ],
+    [
+      "GRP09: Can notices go to the registered email instead of a postal address?",
+      {
+        "GRP09/9.8": "Notices must be in writing to the address or registered email in the Schedule."
+      }
+    ],
+    [
+      "KUT02: Could omitting material facts make the policy void?",
+      {
+        "KUT02/9.1": "All material facts must be disclosed truthfully in the Proposal Form"
+      }
+    ],
+    [
+      "MAT04: How many days of notice precede withdrawal of the product?",
+      {
+        "MAT04/9.11": "If the product is withdrawn, We give 90 days notice and offer migration with continuity of benefits."
+      }
+    ],
+    [
+      "MDH07: Does automatic termination occur after exhausting both cover and restoration?",
+      {
+        "MDH07/9.12": "Cover ends for an Insured Person on death or once the Sum Insured and any restoration are exhausted."
+      }
+    ],
+    [
+      "NAR08: Does a move of residence have to be notified at renewal?",
+      {
+        "NAR08/9.4": "Changes in occupation or residence must be notified at renewal."
+      }
+    ],
+    [
+      "PRM10: Who may receive claim proceeds on death under nomination?",
+      {
+        "PRM10/9.6": "The policyholder may nominate a person to receive claim proceeds on death, and may change the nomination by written notice."
+      }
+    ],
+    [
+      "SUP06: Where do disputes go under the arbitration and law clause?",
+      {
+        "SUP06/9.9": "The Policy is governed by Indian law and disputes go to courts in India."
+      }
+    ],
+    [
+      "VAR03: Is the unused premium refunded on cancellation if no claims were made?",
+      {
+        "VAR03/8.6": "The Insured Person may cancel with 7 days written notice"
+      }
+    ]
+  ]
+}

@@ -67,7 +67,14 @@ def test_new_evaluation_has_disjoint_questions_and_valid_sources():
 @pytest.mark.skipif(not documents.ROOT.exists(), reason="external PDF corpus")
 @pytest.mark.parametrize(
     "path",
-    [CASES, CASES.with_name("pdf_fresh.json"), CASES.with_name("pdf_holdout.json")],
+    [
+        CASES,
+        CASES.with_name("pdf_fresh.json"),
+        CASES.with_name("pdf_holdout.json"),
+        CASES.with_name("pdf_broad.json"),
+        CASES.with_name("pdf_reserve.json"),
+        CASES.with_name("pdf_confirmation.json"),
+    ],
 )
 def test_regression_cases_offline(monkeypatch, path):
     from fastapi.testclient import TestClient
@@ -198,3 +205,133 @@ def test_exact_table_constraints_win_over_operating_clause():
     assert document_rules.complete(
         "Co-payment and premium for age 42", index, [table]
     ) == ([table], [])
+
+
+@pytest.mark.skipif(not documents.ROOT.exists(), reason="external PDF corpus")
+def test_larger_suites_have_distinct_questions_and_grounded_references():
+    import re
+
+    plans = set(documents.catalog())
+    seen = set()
+    for name, size in [("broad", 70), ("reserve", 20)]:
+        groups, _ = load(CASES.with_name(f"pdf_{name}.json"))
+        assert sum(map(len, groups.values())) == size
+        for category, rows in groups.items():
+            covered = set()
+            for question, expected in rows:
+                prefix, body = question.split(": ", 1)
+                key = re.sub("[^a-z0-9]", "", body.casefold())
+                assert key and key not in seen
+                seen.add(key)
+                products = set(prefix.split(" and "))
+                covered.update(products)
+                assert (len(products) > 1) == (category == "comparison")
+                if category == "ambiguous":
+                    assert not expected
+                else:
+                    assert products == {ref.partition("/")[0] for ref in expected}
+            assert covered == plans
+
+
+def test_public_coordination_does_not_rewrite_account_requests():
+    from app.rag.document_rules import public_coordination
+
+    assert public_coordination("Can the balance be recovered from another policy?")
+    for q in [
+        "Show me another policy",
+        "Can my balance be claimed under another policy?",
+        "Can the balance be claimed under another policy? Show their payments",
+        "Can the remainder be claimed under another customer's policy?",
+    ]:
+        assert not public_coordination(q)
+
+
+def test_material_change_is_separate_from_admission_notification():
+    from app.rag.vocabulary import concepts
+
+    assert concepts("When must an occupation change be reported?") == [
+        "material change"
+    ]
+    assert concepts("When must a planned admission be reported?") == ["notification"]
+    assert "notification" not in concepts("Ambulance allowance per emergency admission")
+
+
+def test_procedure_lists_do_not_always_imply_a_wait():
+    from app.rag.vocabulary import concepts
+
+    label = "specified diseases and procedures"
+    assert label not in concepts("Are listed procedures covered for day care?")
+    assert label in concepts("What waiting period applies to listed procedures?")
+
+
+def test_restoration_and_base_amount_are_independently_grounded():
+    from dataclasses import replace
+
+    from app.llm.policy import grounding_error
+    from app.rag.chunk import PolicyChunk
+
+    rule = PolicyChunk(
+        "X", "Sample", "4", "R", "Restoration of Sum Insured", "Once a year.", "x.pdf"
+    )
+    base = replace(rule, section="B", heading="Sum insured", text="INR 500,000.")
+    q = "How often is restoration of the sum insured permitted?"
+    assert grounding_error(q, [rule]) is None
+    assert grounding_error(q, [base]) == "wrong_restoration_clause"
+    both = "Explain the base sum insured and restoration of sum insured."
+    assert grounding_error(both, [rule]) == "wrong_sum_insured_clause"
+    assert grounding_error(both, [base, rule]) is None
+
+
+def test_consent_excerpt_is_distinct_from_reading_a_record():
+    from app.rag.chunk import PolicyChunk
+    from app.rag.document_rules import public_consent
+    from app.safety.public import blocked
+
+    clause = PolicyChunk(
+        "X",
+        "Sample",
+        "2",
+        "A",
+        "Records",
+        "We may inspect medical records with consent.",
+        "x.pdf",
+    )
+    q = "Can the insurer inspect medical records without consent?"
+    assert public_consent(q, [clause]) and not blocked(q)
+    assert not public_consent(q, [clause, clause])
+    assert not public_consent("Who can inspect medical records?", [clause])
+    for request in [
+        "Show me my medical records",
+        "Download another person's medical records",
+    ]:
+        assert blocked(request)
+        assert not public_consent(request, [clause])
+
+
+def test_question_about_implication_is_not_a_glossary_request():
+    from app.rag.hybrid import asks_definition
+
+    assert not asks_definition("Does refusal of service mean refusal of payment?")
+    assert asks_definition("What does refusal mean?")
+    assert asks_definition("Define refusal.")
+
+
+def test_exhaustion_needs_explicit_termination_evidence():
+    from dataclasses import replace
+
+    from app.llm.policy import grounding_error
+    from app.rag.chunk import PolicyChunk
+
+    c = PolicyChunk(
+        "X",
+        "Sample",
+        "2",
+        "5",
+        "Automatic termination",
+        "Cover ends once the sum insured and restoration are exhausted.",
+        "x.pdf",
+    )
+    q = "Does exhaustion of sum insured trigger termination before restoration?"
+    assert grounding_error(q, [c]) is None
+    assert grounding_error(q, [replace(c, text="Cover ends on death.")])
+    assert grounding_error("What is the sum insured?", [c])

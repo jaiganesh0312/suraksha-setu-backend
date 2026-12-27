@@ -1,0 +1,18 @@
+{
+  "conditions": [
+    ["SUP06: How can a policyholder revoke and replace a nomination by written notice?", {"SUP06/9.6":"written notice"}],
+    ["GRP09: State the grace period for a monthly premium and the consequence of going beyond it.", {"GRP09/8.2":"monthly instalments"}],
+    ["PRM10: Which country's courts handle disputes according to the arbitration and law provision?", {"PRM10/9.9":"courts in India"}],
+    ["MAT04: How long must a new customer wait for the initial cashless response after handing in complete papers?", {"MAT04/7.2":"1 hour"}]
+  ],
+  "paired": [
+    ["MDH07: Distinguish cancellation by insured from automatic termination on death.", {"MDH07/8.6":"written notice","MDH07/9.12":"death"}],
+    ["VAR03: Compare the deadline to submit reimbursement documents with the time to reach settlement.", {"VAR03/7.3":"45 days","VAR03/7.5":"15 days"}],
+    ["KUT02: Explain the relationship between the pre-existing disease wait and the initial waiting period for illness.", {"KUT02/4.2":"36 months","KUT02/4.1":"30 days"}]
+  ],
+  "comparison": [
+    ["GBH05 and AAR01: Compare the written notice requirements for cancellation by the insured.", {"GBH05/8.6":"written notice","AAR01/8.6":"written notice"}],
+    ["NAR08 and GRP09: Compare the moratorium length and its fraud exception.", {"NAR08/8.7":"established fraud","GRP09/8.7":"established fraud"}],
+    ["MDH07 and SUP06: Compare the emergency notification timelines for an unplanned admission.", {"MDH07/7.1":"Emergency","SUP06/7.1":"Emergency"}]
+  ]
+}

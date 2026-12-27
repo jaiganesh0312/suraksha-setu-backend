@@ -1,0 +1,18 @@
+{
+  "single": [
+    ["GRP09: How can the insurer make a written endorsement effective for a policy change?", {"GRP09/9.10":"endorsed by Us"}],
+    ["NAR08: What happens to previously paid amounts if the claim documents prove false?", {"NAR08/9.3":"must be repaid"}],
+    ["PRM10: Does exhausting the sum insured end cover while restoration remains unused? Cite the automatic termination rule.", {"PRM10/9.12":"any restoration"}],
+    ["MDH07: Does a cashless denial by itself decide the underlying claim?", {"MDH07/7.2":"not a denial of the claim"}]
+  ],
+  "paired": [
+    ["KUT02: Compare the time allowed for sending reimbursement documents with the insurer's time for settlement after the last document.", {"KUT02/7.3":"30 days","KUT02/7.5":"15 days"}],
+    ["GBH05: Distinguish disclosure of material facts from reporting a later change of occupation.", {"GBH05/9.1":"material facts","GBH05/9.4":"occupation"}],
+    ["VAR03: What notice must be given for premium revision versus withdrawal of the product?", {"VAR03/8.5":"three months","VAR03/9.11":"90 days"}]
+  ],
+  "comparison": [
+    ["AAR01 and SUP06: Compare the rule for nomination of a recipient on death.", {"AAR01/9.6":"proceeds on death","SUP06/9.6":"proceeds on death"}],
+    ["MAT04 and GRP09: Compare the cumulative bonus ceiling for years without a claim.", {"MAT04/3.10":"capped","GRP09/3.10":"capped"}],
+    ["NAR08 and KUT02: Compare the settlement deadlines once all necessary documents arrive.", {"NAR08/7.5":"15 days","KUT02/7.5":"15 days"}]
+  ]
+}

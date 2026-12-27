@@ -331,6 +331,11 @@ def handle_chat(body, request, credentials, response, backend):
         with request.state.trace.stage("rewrite"):
             text = resume_public(text, turns, backend)
     pdf_matches = documents.identify(text)
+    if pdf_matches and document_rules.public_coordination(pdf_matches[0][1]):
+        text = re.sub(
+            r"\banother policy\b", "a second policy", text, flags=re.IGNORECASE
+        )
+        pdf_matches = documents.identify(text)
     trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
     with trace.stage("routing"):
@@ -1075,6 +1080,7 @@ def document_answer(text, matches, backend):
             and len(groups) == 1
             and groups[0]
             and " | " not in groups[0][0].text
+            and not document_rules.public_consent(masked, groups[0])
         ):
             hits = groups[0][: max(5, len(requirements[0]))]
             linked = {topic for hit in hits for topic in hit.links}

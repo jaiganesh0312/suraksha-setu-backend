@@ -1,0 +1,136 @@
+{
+  "conditions": [
+    [
+      "AAR01: Would discontinuing the product erase continuity of benefits on migration?",
+      {
+        "AAR01/9.11": "If the product is withdrawn, We give 90 days notice and offer migration with continuity of benefits."
+      }
+    ],
+    [
+      "GBH05: What consent permits examination of medical records connected to a claim?",
+      {
+        "GBH05/9.5": "We may inspect medical records relevant to a claim with the consent given in the Proposal Form."
+      }
+    ],
+    [
+      "GRP09: How can a different recipient be nominated for death proceeds?",
+      {
+        "GRP09/9.6": "The policyholder may nominate a person to receive claim proceeds on death, and may change the nomination by written notice."
+      }
+    ],
+    [
+      "KUT02: What is the interest rate for late claim settlement relative to the bank rate?",
+      {
+        "KUT02/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "MAT04: Who must endorse a policy amendment in writing?",
+      {
+        "MAT04/9.10": "No change is valid unless endorsed by Us in writing."
+      }
+    ],
+    [
+      "MDH07: Is there a lifelong right to renew even following past claims?",
+      {
+        "MDH07/8.4": "Renewal is lifelong except for fraud or misrepresentation"
+      }
+    ],
+    [
+      "NAR08: What is excluded for the donor besides the cost of harvesting the organ?",
+      {
+        "NAR08/3.8": "Hospitalisation expenses of the donor for harvesting the organ, up to INR 300,000"
+      }
+    ],
+    [
+      "PRM10: Describe the annual cumulative bonus increase and its ceiling.",
+      {
+        "PRM10/3.10": "50% of the base Sum Insured for each claim free year, capped at 50%"
+      }
+    ],
+    [
+      "SUP06: Does refusal of cashless service also mean rejection of reimbursement?",
+      {
+        "SUP06/7.2": "Send the pre-authorisation form through the Network Provider"
+      }
+    ],
+    [
+      "VAR03: What can happen to the premium following misrepresentation in the proposal?",
+      {
+        "VAR03/9.1": "All material facts must be disclosed truthfully in the Proposal Form"
+      }
+    ]
+  ],
+  "comparison": [
+    [
+      "AAR01 and GBH05: Compare the order of claiming when multiple policies are available.",
+      {
+        "AAR01/7.6": "The Insured Person may choose the policy under which to claim first",
+        "GBH05/7.6": "The Insured Person may choose the policy under which to claim first"
+      }
+    ],
+    [
+      "GBH05 and GRP09: Compare the minimum advance notice for a revision of premium.",
+      {
+        "GBH05/8.5": "Premium may be revised with prior notice of at least three months.",
+        "GRP09/8.5": "Premium may be revised with prior notice of at least three months."
+      }
+    ],
+    [
+      "GRP09 and KUT02: Compare the value ceilings on health check-ups.",
+      {
+        "GRP09/3.9": "Once after every 1 claim free Policy Year(s), up to INR 1,500",
+        "KUT02/3.9": "Once after every 3 claim free Policy Year(s), up to INR 2,500"
+      }
+    ],
+    [
+      "KUT02 and MAT04: Compare the rules for restoring depleted cover.",
+      {
+        "KUT02/3.11": "100% restored once in a Policy Year after exhaustion, for an unrelated illness only",
+        "MAT04/3.11": "Restoration is not available under this product"
+      }
+    ],
+    [
+      "MAT04 and MDH07: Compare how far back pre-hospitalisation costs may be claimed.",
+      {
+        "MAT04/3.2": "Medical expenses incurred up to 60 days before admission for the same Illness or Injury, provided the in-patient claim is accepted",
+        "MDH07/3.2": "Medical expenses incurred up to 30 days before admission for the same Illness or Injury, provided the in-patient claim is accepted"
+      }
+    ],
+    [
+      "MDH07 and NAR08: Compare the inpatient AYUSH treatment limits.",
+      {
+        "MDH07/3.6": "In-patient AYUSH Treatment is payable up to 50% of the Sum Insured",
+        "NAR08/3.6": "In-patient AYUSH Treatment is payable up to 50% of the Sum Insured"
+      }
+    ],
+    [
+      "NAR08 and PRM10: Compare what a registered emergency ambulance can cost under each wording.",
+      {
+        "NAR08/3.4": "Up to INR 2,500 per Hospitalisation for transfer by a registered ambulance in an Emergency",
+        "PRM10/3.4": "Up to INR 10,000 per Hospitalisation for transfer by a registered ambulance in an Emergency"
+      }
+    ],
+    [
+      "PRM10 and SUP06: Compare the base patient share of an admissible claim.",
+      {
+        "PRM10/6.1": "Co-payment: nil",
+        "SUP06/6.1": "Co-payment: nil"
+      }
+    ],
+    [
+      "SUP06 and VAR03: Compare the reimbursement submission periods after discharge.",
+      {
+        "SUP06/7.3": "Submit documents within 30 days of discharge",
+        "VAR03/7.3": "Submit documents within 45 days of discharge"
+      }
+    ],
+    [
+      "VAR03 and AAR01: Compare the reduction in cumulative bonus following a claim.",
+      {
+        "VAR03/3.10": "5% of the base Sum Insured for each claim free year, capped at 50%",
+        "AAR01/3.10": "5% of the base Sum Insured for each claim free year, capped at 50%"
+      }
+    ]
+  ]
+}

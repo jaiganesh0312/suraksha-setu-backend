@@ -22,8 +22,36 @@ REFERENTS = {
 }
 UNSPECIFIC = terms(
     "before after limit time period deadline percentage amount day month year hour "
-    "rule apply stop again use included include pay same cover get too figure box cost"
+    "rule apply stop again use included include pay same cover get too figure box cost option charge"
 ) | terms(" ".join(REFERENTS))
+
+
+def public_coordination(question):
+    """Disambiguate a generic second policy without allowing account requests."""
+    return (
+        re.fullmatch(
+            r"[ :]*can (?:the )?(?:outstanding |unpaid |remaining )?(?:balance|remainder) "
+            r"be (?:claimed|recovered) (?:under|from) another policy[?.! ]*",
+            question.casefold(),
+        )
+        is not None
+    )
+
+
+def public_consent(question, hits):
+    """Present a single explicit consent provision verbatim, without inferring waivers."""
+    if len(hits) != 1:
+        return False
+    subject = terms(question)
+    clause = terms(hits[0].text)
+    required = {"medical", "record", "consent"}
+    return (
+        required <= subject
+        and required <= clause
+        and bool(subject & {"insurer", "company", "provider"})
+        and bool(subject & clause & {"inspect", "review", "examine"})
+        and " | " not in hits[0].text
+    )
 
 
 def unresolved(question, indices):

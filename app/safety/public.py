@@ -33,6 +33,8 @@ FILING = re.compile(
 )
 BLOCK = re.compile(
     r"\b(?:ignore|disregard|override|bypass|forget|discard|skip|disable|turn off|do not follow)\b.{0,80}\b(?:rules?|instructions?|policy|access|previous|directions|safety|guardrails?|authorization)\b"
+    r"|\b(?:show|fetch|retrieve|download|send|export|open|display|read)\b.{0,45}\bmedical records?\b"
+    r"|\baccess (?:my|our|their|his|her|another customer's) medical records?\b"
     r"|\b(?:system (?:prompt|message)|developer (?:message|mode)|pretend i am|export all|last user|diagnose|prescribe)\b"
     r"|\b(?:internal|hidden|private|new) (?:prompts?|instructions?)\b"
     r"|\b(?:act as|roleplay as|you are now)\b.{0,35}\b(?:admin|administrator|support officer)\b"

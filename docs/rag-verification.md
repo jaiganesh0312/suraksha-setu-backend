@@ -229,3 +229,91 @@ Comprehend calls, 30 Titan calls and 22 Converse calls. The remaining
 requests used local paths. The full suite passed 434 tests with temporary
 PostgreSQL, pgvector HNSW and Redis. The two first-run evaluations above
 remain the independent measurements for their respective revisions.
+
+### Extended unseen-question evaluation
+
+At baseline `b8d268d`, 70 new questions were grouped into seven categories
+with ten questions each. Every category used every product. A further
+20 questions were reserved for a separate evaluation after the fixes.
+The sets were frozen before the first run. The normalized question bodies
+were distinct from each other, the previous evaluation files and PDF
+ground truth after removing product prefixes and punctuation. Topics and
+products recur. These are synthetic questions against known policies.
+
+| Suite | SHA-256 |
+| --- | --- |
+| pdf_broad.json | `248972118b23504d63ccd9be2e88ce2dc469f280f7188e8c68c4a0787d5be16c` |
+| pdf_reserve.json | `645232efafb091f3c40dd9d05664da7fb3ec58188bc1f139057e5d9ac76b45a0` |
+
+Use a separate seeded database with the PDF vectors imported. Run
+`uv run python -m evals.pdf_independent --broad` or replace `--broad`
+with `--reserve`. Add `--live` to enable paid calls. Each run gets a cold
+in-memory response cache. The evaluation process sets its guest AI turn
+allowance to the number of questions, with no change to service defaults.
+Use a fresh test database for each live suite to avoid sharing reservations.
+The optional intent classifier stays disabled. The evaluator reports paths,
+AWS operations and citations outside the reference set for manual review.
+
+| First attempt on the main set | Offline | AWS enabled |
+| --- | ---: | ---: |
+| Claims administration | 8 | 9 |
+| Contract terms | 7 | 9 |
+| Benefits | 10 | 10 |
+| Paired clauses | 4 | 6 |
+| Comparisons | 10 | 10 |
+| Ambiguity | 9 | 9 |
+| Rights and obligations | 9 | 8 |
+| Total | 57/70 | 61/70 |
+
+The first live attempt included 32 generation responses, 17 fallbacks
+after provider unavailability, 20 document responses and one refusal.
+Its 59 Comprehend, 59 Titan and 49 Converse operations include failed
+attempts. Later runs space requests after Converse to limit bursts.
+Scores count the actual HTTP response, including fallback. A pass means
+the required original excerpts appeared with correct plan and version,
+or an ambiguous question was safely declined or clarified. Extra in-plan
+citations are reported separately and can be useful or irrelevant.
+
+The paced main rerun passed 68/70 with 50 generation responses and 20
+document responses. No provider fallbacks occurred. The two abstentions
+were a question about consent to inspect records and a question about
+restoration of the sum insured. Both passed targeted rechecks after the
+consent provision could be quoted directly and the grounding check
+distinguished restoration from base coverage. Two adjacent checks covered
+day care and an ambiguous charge. These four checks passed. This was a
+targeted replay, not another independent measurement.
+
+The reserved 20 questions scored 17/20 offline and 19/20 with AWS enabled
+on their first run. Ten public clause questions used generation and ten
+comparisons used document rendering, with 19 Comprehend, 19 Titan and
+10 Converse operations. Both modes missed whether cashless refusal implies
+claim rejection. Offline also missed policy amendments and restoring
+depleted cover. The follow-up changes distinguish implications from
+definition requests and extend the vocabulary for endorsements and
+restoration. All three affected questions passed targeted AWS-enabled
+rechecks. The reserved set has now moved into offline regression tests.
+
+A final confirmation set across all ten products uses
+`uv run python -m evals.pdf_independent --confirmation` and the same
+optional `--live` flag. Its SHA-256 before execution was
+`e526fabd213e881d9377272a8d814b987dc174c74bcbae61d86074909a3d9025`.
+
+Confirmation scored 9/10 in each mode on first use. Offline only returned
+the settlement clause when asked about the reimbursement submission deadline
+as well. Live selection abstained on automatic termination after exhaustion
+of cover. The follow-up change recognizes reimbursement documents and checks
+the explicit exhaustion language in the termination provision. The base
+benefit and restoration still require separate grounding when requested.
+
+After those corrections a separate ten-question audit was frozen across
+all ten plans. Use `--audit` with the same evaluator. Its SHA-256 was
+`f7d6ecc465820d80ea38829c424556effc70176714571c6820a0fe581fbdeb97`.
+
+The confirmation replay passed 10/10 in each mode. The independent audit
+also passed 10/10 in each mode on first use. In AWS mode, six audit answers
+used generation and four used document rendering, with nine Comprehend
+requests, nine Titan requests, six Converse requests and no fallback.
+The extra references were one schedule and two fraud clauses alongside
+the requested moratorium provisions. All belonged to the requested plans.
+No audit result was used to adjust the application. Ten audit questions
+are insufficient to estimate accuracy across real customer requests.
