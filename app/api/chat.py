@@ -1,5 +1,6 @@
 """Route public wording questions and authenticated account lookups."""
 
+import logging
 import re
 import subprocess
 from datetime import datetime
@@ -20,7 +21,7 @@ from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
-from app.rag import embed
+from app.rag import documents, embed
 from app.rag.chunk import load_chunks
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import search_scopes
@@ -167,7 +168,6 @@ class ChatResponse(BaseModel):
     rows: list[ComparisonRow] = Field(default_factory=list)
 
 
-@lru_cache
 def catalog():
     return {c.plan_name: (c.plan_id, c.version) for c in load_chunks()}
 
@@ -280,16 +280,20 @@ def chat(
     if body.conversation_id and not body.save_history:
         raise HTTPException(422, "Enable history to resume a conversation.")
     owner = None
+    turns = []
     if body.save_history:
         if not credentials or not auth.AuthSettings().demo_enabled:
             raise HTTPException(401, "Sign in to save chats.")
         with auth.connect() as conn:
             owner = auth.owner(conn, credentials)
-            if body.conversation_id and not history.read_thread(
-                conn, owner, body.conversation_id
+            if body.conversation_id and not (
+                turns := history.read_thread(conn, owner, body.conversation_id)
             ):
                 raise HTTPException(404, "Saved chat was not found.")
 
+    if turns and not body.plan_context and not guard(text):
+        text = resume_public(text, turns)
+    pdf_matches = documents.identify(text)
     trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
     with trace.stage("routing"):
@@ -300,7 +304,9 @@ def chat(
             classifier = None
         plan = routing.route(
             text,
-            model=classifier if isinstance(classifier, Router) else None,
+            model=classifier
+            if not pdf_matches and isinstance(classifier, Router)
+            else None,
             redact=backend.redact,
             classify_all=classify_all,
         )
@@ -312,7 +318,20 @@ def chat(
 
     key = None
     result = None
-    if plan.cache_eligible and not guard(text) and not re.search(r"\d", text):
+    if (
+        pdf_matches
+        and not plan.login
+        and "refuse" not in plan.ready
+        and not escalation.instructions(text)
+        and "ticket" not in text.casefold()
+    ):
+        result = document_answer(text, pdf_matches, backend)
+    if (
+        result is None
+        and plan.cache_eligible
+        and not guard(text)
+        and not re.search(r"\d", text)
+    ):
         key = chat_runtime.cache.key(text, (backend.enabled, backend.local_enabled))
         result = chat_runtime.cache.read(key)
         trace.cache = "hit" if result else "miss"
@@ -694,9 +713,7 @@ def location_claim_answer(question, scopes):
     exclusions = [
         c
         for c in load_chunks()
-        if (c.plan_id, c.version) in scopes
-        and c.section == "7"
-        and c.text.strip().casefold() == "treatment outside india"
+        if (c.plan_id, c.version) in scopes and c.geographic_exclusion
     ]
     if {(c.plan_id, c.version) for c in exclusions} != set(scopes):
         return ChatResponse(
@@ -831,10 +848,11 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
                 subprocess.SubprocessError,
                 OSError,
                 ValueError,
-                KeyError,
-                TypeError,
                 *chat_runtime.DB_ERRORS,
-            ):
+            ) as exc:
+                logging.getLogger(__name__).warning(
+                    "Policy fallback (%s)", type(exc).__name__
+                )
                 # Keep rejected model responses separate from transport failures.
                 # Only the latter fall back to local evidence.
                 answer = None
@@ -871,3 +889,84 @@ def policy_answer(text, backend, *, expected=None, compare_all=False):
         TypeError,
     ):
         raise unavailable() from None
+
+
+def resume_public(text, turns):
+    """Reuse only public source metadata from the owner's latest contiguous turns."""
+    if documents.identify(text) or any(
+        n.casefold() in text.casefold() for n in catalog()
+    ):
+        return text
+    if not re.match(
+        r"(?i)^(and |what (?:about|if)|does that|is that|how about|what else)", text
+    ):
+        return text
+    for turn in reversed(turns[-3:]):
+        if turn.get("private"):
+            break
+        refs = turn.get("result", {}).get("citations", [])
+        if not refs:
+            continue
+        if len({(r["plan_id"], r["version"]) for r in refs}) != 1:
+            break
+        ref = refs[0]
+        if re.match(r"(?i)^(what if|does that|is that)", text):
+            topic = refs[-1].get("heading", "")
+            text = f"{topic} — {text}"
+        if ref["plan_id"] in documents.catalog():
+            return f"{ref['plan_id']}: {text}"
+        if catalog().get(ref["plan_name"]) == (ref["plan_id"], ref["version"]):
+            return f"{ref['plan_name']}: {text}"
+        break
+    return text
+
+
+def document_answer(text, matches, backend):
+    if decision := guard(text):
+        return decision
+    if not backend.local_enabled:
+        raise unavailable()
+    if any(n.casefold() in text.casefold() for n in catalog()):
+        return ChatResponse(
+            status="clarification",
+            answer="Please ask about the PDF wording and Setu plans separately.",
+        )
+    evidence = []
+    primary = []
+    try:
+        for path, query in matches:
+            hits = documents.search(path, public.mask_local(query))
+            if not hits:
+                return ChatResponse(
+                    status="abstained",
+                    path="documents",
+                    answer="I couldn’t verify that in the requested wording. You can raise a ticket.",
+                )
+            primary.append(hits[0])
+            evidence.append(hits[0])
+            # Pair a schedule summary with its operative clause and exceptions.
+            if hits[0].text.startswith("Item |"):
+                label = hits[0].text.splitlines()[-1].split(" | ")[0]
+                for candidate in hits[1:]:
+                    if (
+                        documents.terms(candidate.heading) & documents.terms(label)
+                        and " means " not in candidate.text
+                    ):
+                        evidence.append(candidate)
+                        break
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise unavailable() from None
+    return ChatResponse(
+        status="answered",
+        path="documents",
+        answer="\n\n".join(
+            filter(
+                None,
+                [
+                    documents.comparison(text, primary),
+                    *(f"{c.citation} — {c.heading}\n{c.text}" for c in evidence),
+                ],
+            )
+        ),
+        citations=[citation(c) for c in evidence],
+    )

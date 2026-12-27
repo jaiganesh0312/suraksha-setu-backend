@@ -1,0 +1,22 @@
+{
+  "topics": {
+    "Benefits > Room rent": "room",
+    "Benefits > Ambulance": "ambulance",
+    "Benefits > Maternity": "maternity",
+    "Benefits > Pre and post hospitalisation": "hospitalisation",
+    "Benefits > Day care": "day_care",
+    "Sum insured": "sum_insured",
+    "Waiting periods": "wait",
+    "Co-payment": "copay",
+    "Exclusions": "exclusion",
+    "Premium payment and installments": "premium"
+  },
+  "related": {
+    "room": ["sum_insured", "wait", "copay", "exclusion"],
+    "ambulance": ["wait", "copay", "exclusion"],
+    "maternity": ["wait", "copay", "exclusion"],
+    "hospitalisation": ["wait", "copay", "exclusion"],
+    "day_care": ["wait", "copay", "exclusion"]
+  },
+  "geographic_exclusions": ["treatment outside India"]
+}

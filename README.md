@@ -12,6 +12,31 @@ uv run fastapi dev app/main.py
 
 GET /health returns `{"status":"ok"}`. Chunking and tests run offline once dependencies are installed.
 
+## Public PDF wordings
+
+Set `CHAT_ENABLED=true` and install Poppler's `pdftotext`. The default folder is
+`../files/all_policies` relative to the backend root. Override it with
+`POLICY_PDF_DIR` before starting the service. Keep one current file per product,
+named `CODE_Product_Name.pdf`. The parser expects the supplied synthetic layout,
+including its cover reference, wording version, numbered clauses and table headings.
+The source PDFs remain outside this repository.
+
+Ask `POST /chat` with `{"message":"What co-payment applies in Kutumb Shield?"}`,
+`{"message":"AAR01 room rent limit?"}` or `{"message":"Which policies cover maternity?"}`.
+Named PDFs and general “Which policy…” questions search public PDF wordings locally.
+Use “Which plan…” for Setu comparisons. PDF products are reference material only.
+They do not change eligibility, checkout, member policies or claims.
+
+Each worker builds a lexical index on first use and reloads changed files by modification time.
+The PDF path uses no hosted inference or embeddings. Answers show source clauses and
+table rows, including all available sum insured columns. A saved conversation can reuse
+recent public citation metadata for follow-ups. Private turns stop that lookup.
+
+Run `uv run python -m evals.pdf_recall` to evaluate the supplied JSONL separately.
+A section hit requires the requested product and a matching section, subsection or named
+annexure within five results. Comparison scoring checks inclusion of reference values.
+These checks do not establish answer accuracy or generalization to other layouts.
+
 ## Local mock login and customer records
 
 Use a private localhost PostgreSQL instance with fictional data only. Run
@@ -200,7 +225,7 @@ Hosted inference is limited to 20 turns per verified account and 40 turns shared
 
 Signed-in users can opt into `save_history` and pass the returned `conversation_id` on later turns. `GET /me/chats` lists their conversations, `GET /me/chats/{id}` loads one and `POST /me/chats/{id}/delete` removes it. Each member can keep 30 chats of 40 turns each. Threads expire after 30 days of inactivity. Private account and restricted requests become placeholders. Other turns store locally masked questions and answers in PostgreSQL. Do not enter sensitive information. Anyone with access to a shared example.com demo account can see its saved conversations.
 
-Live policy Q&A requires the loaded PostgreSQL corpus and an AWS CLI profile with access to Comprehend, Titan V2 and a compatible Bedrock generation model. For the previously tested APAC generation profile, set these values locally in .env and restart the backend only when ready to incur charges.
+Live policy Q&A requires the loaded PostgreSQL corpus and boto3 credentials with access to Comprehend, Titan V2 and a compatible Bedrock generation model. For the previously tested APAC generation profile, set these values locally in .env and restart the backend only when ready to incur charges.
 
 ```dotenv
 CHAT_ENABLED=true
@@ -245,13 +270,13 @@ Filter primary retrieval by plan and version when known. Score the original top 
 
 ## Policy embeddings
 
-Use the AWS CLI with the intended profile and region. The default command validates cached vectors and reports missing inputs without contacting AWS.
+Configure the AWS SDK profile and region. The default command validates cached vectors and reports missing inputs without contacting AWS.
 
 ```sh
 uv run python -m app.rag.embed
 ```
 
-To authorize a paid run, append `--max-calls N` with the approved number of missing inputs. The command stops before invocation if the missing count exceeds N. Each distinct input is sent to Amazon Titan Text Embeddings V2 with 1024 dimensions and normalization enabled. Automatic CLI retries are disabled. Only policy embedding text is submitted.
+To authorize a paid run, append `--max-calls N` with the approved number of missing inputs. The command stops before invocation if the missing count exceeds N. Each distinct input is sent to Amazon Titan Text Embeddings V2 with 1024 dimensions and normalization enabled. Automatic SDK retries are disabled. Only policy embedding text is submitted.
 
 Keep the ignored .embedding-cache/vectors.sqlite3 file between runs. Each successful response is committed separately. Join vectors.id to key(chunk.embedding_text) in app.rag.embed, which includes the model ID and request settings. A fresh checkout lacks this cache. Check the missing count before any rerun, especially after a timeout where AWS may have processed a request without returning a response.
 
@@ -269,6 +294,13 @@ psql -h "$base" -d suraksha_setu -c 'SELECT plan_id, version, count(*) FROM chun
 ```
 
 With PostgreSQL running, use `uv run python -m app.db.policies` to replace the current plan versions from the SQLite snapshot. This requires complete policy files and their cached vectors. It validates every vector before import and checks cosine self-matches before commit. No AWS access is needed. Run `TEST_PGVECTOR=1 uv run python -m pytest` to include the temporary-table integration test.
+
+Re-run the import on existing deployments to add the stored full-text column and GIN index.
+Set `POLICY_HNSW=1` during import to create an optional HNSW cosine index. Exact search
+is the default on a fresh database. The index persists until dropped. Hybrid retrieval
+filters dense matches below 0.25 cosine similarity before rank fusion. This starting
+threshold needs calibration for new embedding models. The Setu heading metadata is in
+`data/policy_topics.json`. Restart workers after changing metadata.
 
 The search function accepts a query vector from the same model and requires plan ID and version. Self-matches check storage integrity only. Question-level recall requires independent query vectors.
 
@@ -359,7 +391,7 @@ Generation is off by default. Copy individual settings from .env.example to your
 
 LLM_ROUTES can map intent, policy and comparison to separate target objects with provider, model_id and optional input_usd_per_million and output_usd_per_million. Usage reports elapsed milliseconds and successful completion token counts. Estimated USD is unknown without both rates. LLM_FALLBACK is optional and permits one additional generation request on explicit throttling or service unavailability. No fallback on timeouts or malformed output.
 
-The model returns status, ordered verbatim excerpts and citation IDs. The backend renders trusted wording with plan, version, section and heading. For sections 1, 2, 5, 8 and 11, it also accepts an exact standalone sentence when the complete source matches a reviewed template in `app/llm/facts.py`. For example, the pre-existing disease wait can stand alone, while the initial illness wait must stay with its accident exception. The full cited source remains available as evidence.
+The model returns status and citation IDs. The validator also accepts legacy responses containing checked excerpts. The backend renders trusted wording with plan, version, section and heading. For sections 1, 2, 5, 8 and 11, it also accepts an exact standalone sentence when the complete source matches a reviewed template in `app/llm/facts.py`. For example, the pre-existing disease wait can stand alone, while the initial illness wait must stay with its accident exception. The full cited source remains available as evidence.
 
 Invalid IDs, incomplete plan comparisons and malformed JSON produce a ticket offer. These checks verify source identity. They do not guarantee that the answer addresses every part of the question. Provider errors raise ModelError. No ticket is created automatically.
 

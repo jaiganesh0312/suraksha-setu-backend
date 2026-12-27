@@ -1,7 +1,5 @@
 import json
 import os
-from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -164,38 +162,38 @@ def test_full_chat(monkeypatch):
     monkeypatch.setenv("LLM_ROUTES", "{}")
     calls = []
 
-    def fake(cmd, **kwargs):
-        calls.append(cmd[2])
-        assert kwargs["env"]["AWS_MAX_ATTEMPTS"] == "1"
-        if cmd[2] == "detect-pii-entities":
-            return SimpleNamespace(stdout=b'{"Entities":[]}')
-        if cmd[2] == "invoke-model":
-            Path(cmd[-1]).write_text(
-                json.dumps({"embedding": vector, "inputTextTokenCount": 10})
-            )
-            return SimpleNamespace(returncode=0)
-        assert cmd[2] == "converse"
-        request = json.loads(
-            Path(
-                cmd[cmd.index("--cli-input-json") + 1].removeprefix("file://")
-            ).read_text()
-        )
-        sources = json.loads(request["messages"][0]["content"][0]["text"])["sources"]
-        raw = json.dumps(
-            {"status": "answered", "answer": [sources[0]["text"]], "citation_ids": [1]}
-        )
-        return SimpleNamespace(
-            returncode=0,
-            stdout=json.dumps(
-                {
-                    "stopReason": "end_turn",
-                    "usage": {"inputTokens": 9, "outputTokens": 8},
-                    "output": {"message": {"content": [{"text": raw}]}},
-                }
-            ),
-        )
+    def fake(service, operation, **request):
+        from io import BytesIO
 
-    monkeypatch.setattr("subprocess.run", fake)
+        calls.append(operation.replace("_", "-"))
+        if operation == "detect_pii_entities":
+            return {"Entities": []}
+        if operation == "invoke_model":
+            return {
+                "body": BytesIO(
+                    json.dumps(
+                        {"embedding": vector, "inputTextTokenCount": 10}
+                    ).encode()
+                )
+            }
+        return {
+            "stopReason": "end_turn",
+            "usage": {"inputTokens": 9, "outputTokens": 8},
+            "output": {
+                "message": {
+                    "content": [
+                        {
+                            "text": json.dumps(
+                                {"status": "answered", "citation_ids": [1]}
+                            )
+                        }
+                    ]
+                }
+            },
+        }
+
+    monkeypatch.setattr("app.aws.call", fake)
+    monkeypatch.setattr("app.llm.bedrock.call", fake)
     monkeypatch.setattr("app.llm.bedrock.record", lambda data: None)
     with TestClient(app) as http:
         data = http.post("/chat", json={"message": row["question"]}).json()

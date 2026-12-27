@@ -1,10 +1,4 @@
-"""Bedrock Converse via AWS CLI. Keep request bodies out of process arguments."""
-
-import json
-import os
-import subprocess
-from pathlib import Path
-from tempfile import TemporaryDirectory
+from app.aws import ServiceUnavailable, call
 
 from .router import (
     Completion,
@@ -41,7 +35,6 @@ class Bedrock:
             return Completion(blocks[0]["text"], *counts)
         except (
             OSError,
-            subprocess.TimeoutExpired,
             ValueError,
             KeyError,
             IndexError,
@@ -50,37 +43,10 @@ class Bedrock:
             raise ModelError("Bedrock invocation or response error") from None
 
     def _invoke(self, body):
-        with TemporaryDirectory() as tmp:
-            path = Path(tmp) / "request.json"
-            path.write_text(json.dumps(body), encoding="utf-8")
-            result = subprocess.run(
-                [
-                    "aws",
-                    "bedrock-runtime",
-                    "converse",
-                    "--cli-input-json",
-                    path.as_uri(),
-                    "--output",
-                    "json",
-                    "--no-cli-pager",
-                    "--no-cli-auto-prompt",
-                ],
-                env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
-                capture_output=True,
-                timeout=20,
-                check=False,
-            )
-        if result.returncode:
-            if any(
-                code in result.stderr
-                for code in (
-                    b"(ThrottlingException)",
-                    b"(ServiceUnavailableException)",
-                )
-            ):
-                raise Unavailable("Bedrock unavailable")
-            raise ModelError("Bedrock request failed")
-        data = json.loads(result.stdout)
+        try:
+            data = call("bedrock-runtime", "converse", **body)
+        except ServiceUnavailable:
+            raise Unavailable("Bedrock unavailable") from None
         raw = [
             redact(block.get("text", ""))
             for block in data.get("output", {}).get("message", {}).get("content", [])

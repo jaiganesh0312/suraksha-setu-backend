@@ -1,14 +1,10 @@
-"""Generate policy vectors via AWS CLI with a persistent, resumable cache."""
+"""Generate policy vectors via Bedrock with a persistent, resumable cache."""
 
 import argparse
 import hashlib
 import json
 import math
-import os
 import sqlite3
-import subprocess
-import tempfile
-from pathlib import Path
 
 from .chunk import POLICIES, load_chunks
 
@@ -26,31 +22,22 @@ def key(text):
 
 
 def invoke(text, directory=None):
-    with tempfile.TemporaryDirectory(dir=directory) as work:
-        request = Path(work) / "request.json"
-        response = Path(work) / "response.json"
-        request.write_text(payload(text), encoding="utf-8")
-        subprocess.run(
-            [
-                "aws",
-                "bedrock-runtime",
-                "invoke-model",
-                "--model-id",
-                MODEL,
-                "--content-type",
-                "application/json",
-                "--body",
-                f"fileb://{request}",
-                "--no-cli-pager",
-                str(response),
-            ],
-            env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=15,
-            check=True,
-        )
-        return json.loads(response.read_text())
+    from botocore.exceptions import BotoCoreError
+
+    from app.aws import call
+
+    result = call(
+        "bedrock-runtime",
+        "invoke_model",
+        modelId=MODEL,
+        contentType="application/json",
+        body=payload(text).encode(),
+    )
+    try:
+        with result["body"] as stream:
+            return json.loads(stream.read())
+    except BotoCoreError:
+        raise OSError("Titan response unavailable") from None
 
 
 def validate(result):

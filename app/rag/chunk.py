@@ -1,13 +1,16 @@
 """Split the generated policy Markdown without separating clauses from exceptions."""
 
+import json
 import re
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 
 from .split import SplitConfig
 
 DEFAULT_CONFIG = SplitConfig()
 POLICIES = Path(__file__).resolve().parents[2] / "data" / "policies"
+METADATA = json.loads((POLICIES.parent / "policy_topics.json").read_text())
 HEADER = re.compile(r"Plan code: (\w+) \| Version: (\d+(?:\.\d+)*)")
 HEADING = re.compile(r"(##|###) (\d+(?:\.\d+)?)\.? +(.+)")
 
@@ -26,12 +29,19 @@ class PolicyChunk:
     clause_id: str | None = None
 
     @property
-    def related_sections(self) -> tuple[str, ...]:
-        if self.section == "4.1":
-            return ("3", "5", "6", "7")
-        if self.section in {"4.2", "4.3", "4.4", "4.5"}:
-            return ("5", "6", "7")
-        return ()
+    def topic(self):
+        return METADATA["topics"].get(self.heading)
+
+    @property
+    def geographic_exclusion(self):
+        return (
+            self.topic == "exclusion"
+            and self.text.strip() in METADATA["geographic_exclusions"]
+        )
+
+    @property
+    def related_topics(self):
+        return METADATA["related"].get(self.topic, ())
 
     @property
     def citation(self) -> str:
@@ -53,7 +63,11 @@ def exclusions(chunk: PolicyChunk):
         if not body:
             raise ValueError("Empty exclusion")
         yield replace(
-            chunk, text=body, part=i + 1, start=item.end(), clause_id=f"7.{i + 1}"
+            chunk,
+            text=body,
+            part=i + 1,
+            start=item.end(),
+            clause_id=f"{chunk.section}.{i + 1}",
         )
 
 
@@ -110,7 +124,7 @@ def chunk_policy(
         chunks = [
             part
             for c in chunks
-            for part in (exclusions(c) if c.section == "7" else [c])
+            for part in (exclusions(c) if c.text.startswith("- ") else [c])
         ]
     if config is None:
         return chunks
@@ -137,11 +151,11 @@ def expand_context(
 ) -> list[PolicyChunk]:
     """Append supporting sections after scoring the original ranked hits."""
     wanted = {
-        (hit.plan_id, hit.version, section)
+        (hit.plan_id, hit.version, topic)
         for hit in hits
-        for section in hit.related_sections
+        for topic in hit.related_topics
     }
-    extra = [c for c in corpus if (c.plan_id, c.version, c.section) in wanted]
+    extra = [c for c in corpus if (c.plan_id, c.version, c.topic) in wanted]
     return list(dict.fromkeys(hits + extra))
 
 
@@ -154,9 +168,15 @@ def load_chunks(
     paths = sorted(directory.glob("*.md"))
     if not paths:
         raise ValueError(f"No policy files in {directory}")
+    signature = tuple((p, p.stat().st_mtime_ns) for p in paths)
+    return list(_snapshot(signature, config, split_exclusions))
+
+
+@lru_cache(maxsize=8)
+def _snapshot(signature, config, split_exclusions):
     return [
         chunk
-        for path in paths
+        for path, _ in signature
         for chunk in chunk_policy(
             path, config=config, split_exclusions=split_exclusions
         )

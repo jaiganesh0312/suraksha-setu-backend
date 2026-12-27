@@ -102,7 +102,7 @@ def local_answer(question, scopes, corpus):
         clauses = [c for c in corpus if (c.plan_id, c.version) == scope]
         primary = ranked_clauses(question, clauses)
         if overseas(question):
-            primary = [c for c in clauses if c.clause_id == "7.5"] + primary
+            primary = [c for c in clauses if c.geographic_exclusion] + primary
         if not primary:
             return abstain("no_evidence", "no_local_match")
         selected.extend(primary)
@@ -114,7 +114,7 @@ def local_answer(question, scopes, corpus):
     for c in evidence:
         wording = verified_text(question, c, c.text)
         label = f"{c.plan_name} (§{c.section})"
-        if c.section == "7":
+        if c.topic == "exclusion":
             label += " · Exclusions"
         lines.append(f"{label}\n{wording}")
     return PolicyAnswer(

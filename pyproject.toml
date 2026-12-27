@@ -3,8 +3,10 @@ name = "suraksha-setu-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "boto3>=1.45.8",
     "faker>=40.83.0",
     "fastapi[standard]>=0.168.4",
+    "geonamescache>=3.0.2",
     "langgraph>=1,<2",
     "mcp>=1.30.0,<2",
     "psycopg>=3.2",

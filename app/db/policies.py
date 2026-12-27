@@ -85,6 +85,13 @@ def load_snapshot(conn, rows):
             )
         """)
         cur.execute("ALTER TABLE chunks ADD COLUMN IF NOT EXISTS clause_id text")
+        cur.execute("""ALTER TABLE chunks ADD COLUMN IF NOT EXISTS fts tsvector
+            GENERATED ALWAYS AS (to_tsvector('english', heading || ' ' || body)) STORED""")
+        cur.execute("CREATE INDEX IF NOT EXISTS chunks_fts ON chunks USING gin(fts)")
+        if os.getenv("POLICY_HNSW") == "1":
+            cur.execute(
+                "CREATE INDEX IF NOT EXISTS chunks_cosine ON chunks USING hnsw(embedding vector_cosine_ops)"
+            )
         cur.executemany(
             "DELETE FROM chunks WHERE plan_id=%s AND version=%s",
             sorted({(c.plan_id, c.version) for c, _, _ in rows}),

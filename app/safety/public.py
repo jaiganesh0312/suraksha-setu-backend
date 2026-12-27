@@ -1,12 +1,7 @@
 """English-only checks for fictional, public product wording questions."""
 
-import json
-import os
 import re
-import subprocess
-import tempfile
 import unicodedata
-from pathlib import Path
 
 RECORD_ID = r"\b(?:cust|pol|clm|pay|tkt)[ -]?\d+\b"
 PII = re.compile(
@@ -131,30 +126,14 @@ def detector_input(text):
 
 def detect_entities(text):
     """Only the PII detector receives locally masked input. Fail closed on errors."""
-    with tempfile.TemporaryDirectory() as folder:
-        request = Path(folder) / "input.json"
-        request.write_text(
-            json.dumps({"LanguageCode": "en", "Text": detector_input(text)}),
-            encoding="utf-8",
-        )
-        response = subprocess.run(
-            [
-                "aws",
-                "comprehend",
-                "detect-pii-entities",
-                "--cli-input-json",
-                request.as_uri(),
-                "--output",
-                "json",
-                "--no-cli-pager",
-                "--no-cli-auto-prompt",
-            ],
-            capture_output=True,
-            check=True,
-            timeout=10,
-            env={**os.environ, "AWS_MAX_ATTEMPTS": "1"},
-        )
-    return json.loads(response.stdout)["Entities"]
+    from app.aws import call
+
+    return call(
+        "comprehend",
+        "detect_pii_entities",
+        LanguageCode="en",
+        Text=detector_input(text),
+    )["Entities"]
 
 
 def redact(text):

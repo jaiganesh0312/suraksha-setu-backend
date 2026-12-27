@@ -1,6 +1,5 @@
 import json
 import os
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -113,12 +112,8 @@ def test_fallback_only_on_availability():
     assert provider.generate.call_count == 3
 
 
-def test_cli_request(monkeypatch):
-    def run(cmd, **kwargs):
-        assert "private prompt" not in str(cmd)
-        assert kwargs["env"]["AWS_MAX_ATTEMPTS"] == "1"
-        path = Path(cmd[cmd.index("--cli-input-json") + 1].removeprefix("file://"))
-        body = json.loads(path.read_text())
+def test_sdk_request(monkeypatch):
+    def run(**body):
         assert (
             body["modelId"] == "alternate"
             and body["messages"][0]["content"][0]["text"] == "private prompt"
@@ -128,9 +123,9 @@ def test_cli_request(monkeypatch):
             "output": {"message": {"content": [{"text": "ok"}]}},
             "usage": {"inputTokens": 5, "outputTokens": 2},
         }
-        return SimpleNamespace(returncode=0, stdout=json.dumps(data))
+        return data
 
-    monkeypatch.setattr("app.llm.bedrock.subprocess.run", run)
+    monkeypatch.setattr("app.aws.client", lambda service: SimpleNamespace(converse=run))
     assert Bedrock().generate("alternate", "system", "private prompt") == Completion(
         "ok", 5, 2
     )
@@ -348,3 +343,10 @@ def test_multiline_clause_must_match_every_line_in_citation_order():
     ):
         rejected = check(lines)
         assert rejected.abstained and not rejected.citations
+
+
+def test_select_ids_without_echoing_wording():
+    router, _ = setup_router('{"status":"answered","citation_ids":[1]}')
+    result = answer_from_evidence(router, "Which exclusion applies?", evidence("BASIC"))
+    assert not result.abstained
+    assert "treatment outside India" in result.text

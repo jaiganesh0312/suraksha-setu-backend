@@ -34,10 +34,8 @@ def public_rule(question, scope, corpus):
         sections = {"5", "7"}
         intro = "Waiting periods and exclusions can affect a claim. These are policy conditions, not a decision on a claim."
         rule = "claim_conditions"
-    elif (
-        re.search(r"\b(?:injur\w*|fall|fell|hurt)\b", q)
-        and "hotel" in q
-        and not re.search(r"\b(?:treatment|surgery|hospital\w*|dental|ambulance)\b", q)
+    elif re.search(r"\b(?:injur\w*|fall|fell|hurt)\b", q) and not re.search(
+        r"\b(?:treatment|surgery|hospital\w*|dental|ambulance)\b", q
     ):
         return PolicyAnswer(
             "What treatment did the injury require, and in which country? The accident location alone doesn’t establish coverage.",

@@ -4,7 +4,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
-from app.rag.chunk import PolicyChunk
+from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import MODEL
 from app.rag.location import overseas
 from app.rag.resolver import resolve_plans, retrieve
@@ -20,22 +20,29 @@ SYNONYMS = {
 
 
 def lexical_chunks(conn, question, scope, synonyms=False):
-    text = re.sub(r"\b(setu|basic|family|senior)\b", "", question.casefold())
+    text = question.casefold()
+    for name in {c.plan_name.casefold() for c in load_chunks()}:
+        text = text.replace(name, " ")
     if synonyms:
         text += " " + " ".join(
             value for pattern, value in SYNONYMS.items() if re.search(pattern, text)
         )
     terms = list(dict.fromkeys(re.findall(r"[a-z0-9]+", text)))
+    terms = [
+        t
+        for t in terms
+        if t not in {"policy", "cover", "covered", "plan", "claim", "day", "days"}
+    ]
     if not terms:
         return []
     rows = conn.execute(
         """
         WITH q AS (SELECT websearch_to_tsquery('english',%s) AS query),
         docs AS (SELECT *,
-            to_tsvector('english',heading || ' ' || body) AS doc
+            fts AS doc
             FROM chunks WHERE plan_id=%s AND version=%s AND model=%s)
         SELECT plan_id,plan_name,version,section,heading,body,source,part,start_offset,clause_id FROM docs,q WHERE doc @@ query
-        ORDER BY ts_rank_cd(doc,query) DESC,section,part
+        ORDER BY ts_rank_cd(doc,query) DESC,section,part LIMIT 30
     """,
         (" OR ".join(terms), *scope, MODEL),
     )
@@ -60,25 +67,25 @@ def support(question, primary, candidates):
     """Append up to two directly relevant rules without altering the ranking."""
     wanted = []
     if overseas(question):
-        wanted.append("7")
-    if any(c.section.startswith("4.") for c in primary):
+        wanted.append("exclusion")
+    if any(c.related_topics for c in primary):
         if re.search(
             r"\b(?:share|pay|pocket|co[- ]?pay\w*)\b", question, re.IGNORECASE
         ):
-            wanted.append("6")
+            wanted.append("copay")
         if re.search(
             r"\b(?:wait\w*|first|accident\w*|pre[- ]?existing|existing illness)\b",
             question,
             re.IGNORECASE,
         ):
-            wanted.append("5")
+            wanted.append("wait")
     return tuple(
         c
         for rule in wanted
         for c in candidates
-        if c.section == rule
+        if c.topic == rule
         and c not in primary
-        and (rule != "7" or "treatment outside india" in c.text.casefold())
+        and (rule != "exclusion" or c.geographic_exclusion)
     )[:2]
 
 
@@ -92,14 +99,14 @@ def search_scopes(conn, question, vector, scopes, *, limit=3):
     """Search only the plan versions resolved and checked by the caller."""
     if not 1 <= limit <= 100:
         raise ValueError("Invalid result limit")
-    dense = retrieve(conn, vector, scopes, limit=100)
+    dense = retrieve(conn, vector, scopes, limit=max(20, limit))
     query = question + " treatment outside India" if overseas(question) else question
     groups = {}
     for scope, hits in dense.items():
         words = lexical_chunks(conn, query, scope, synonyms=True)
         if any((c.plan_id, c.version) != scope for c in words):
             raise ValueError("Lexical result outside requested scope")
-        ranked = fuse([c for c, _ in hits], words)
+        ranked = fuse([c for c, similarity in hits if similarity >= 0.25], words)
         # A patient share is a claim co-payment. Do not let "payment" alone
         # promote premium schedules over claim clauses in a single-topic query.
         if re.search(
@@ -111,7 +118,7 @@ def search_scopes(conn, question, vector, scopes, *, limit=3):
             question,
             re.IGNORECASE,
         ):
-            ranked.sort(key=lambda c: c.section == "11")
+            ranked.sort(key=lambda c: c.topic == "premium")
         primary = tuple(ranked[:limit])
         groups[scope] = Evidence(primary, support(question, primary, ranked))
     return groups

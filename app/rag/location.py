@@ -2,42 +2,32 @@
 
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
-FOREIGN = {
-    "argentina",
-    "singapore",
-    "nepal",
-    "thailand",
-    "malaysia",
-    "sri lanka",
-    "bangladesh",
-    "bhutan",
-    "dubai",
-    "uae",
-    "united arab emirates",
-    "united states",
-    "usa",
-    "uk",
-    "united kingdom",
-    "canada",
-    "australia",
-    "germany",
-    "france",
-    "japan",
-    "china",
-    "london",
-}
-DOMESTIC = {
-    "mysuru",
-    "mysore",
-    "pune",
-    "bengaluru",
-    "bangalore",
-    "mumbai",
-    "delhi",
-    "chennai",
-    "india",
-}
+from geonamescache import GeonamesCache
+
+
+@lru_cache(maxsize=1)
+def regions():
+    data = GeonamesCache()
+    names = {
+        "uk": "foreign",
+        "uae": "foreign",
+        "usa": "foreign",
+        "mysuru": "domestic",
+        "bengaluru": "domestic",
+    }
+    for city in data.get_cities().values():
+        name = city["name"].casefold()
+        region = "domestic" if city["countrycode"] == "IN" else "foreign"
+        names[name] = region if names.get(name, region) == region else "unknown"
+    for country in data.get_countries().values():
+        names[country["name"].casefold()] = (
+            "domestic" if country["iso"] == "IN" else "foreign"
+        )
+    return names
+
+
 CARE = r"(?:surgery|treatment|treated|care|hospitalisation|hospitalization|admitted|operation|dialysis|chemotherapy)"
 PLACE = r"(?P<place>[a-z]+(?:[ -][a-z]+){0,6}?)"
 PATTERNS = [
@@ -91,7 +81,7 @@ def geographic_candidate(phrase):
     # a hospital or an ICU as an unknown country.
     phrase = re.split(r"\s+in\s+", phrase, flags=re.IGNORECASE)[-1]
     key = phrase.casefold()
-    if key in DOMESTIC or key in FOREIGN:
+    if key in regions():
         return phrase
     words = key.replace("-", " ").split()
     if SETTINGS.intersection(words) or words[0] in {
@@ -127,11 +117,7 @@ def treatment_site(question):
     ):
         return Site(place, "unknown")
     key = place.casefold()
-    if key in FOREIGN:
-        return Site(place, "foreign")
-    if key in DOMESTIC:
-        return Site(place, "domestic")
-    return Site(place, "unknown")
+    return Site(place, regions().get(key, "unknown"))
 
 
 def overseas(question):
