@@ -22,11 +22,13 @@ class ServiceUnavailable(OSError):
     pass
 
 
-def client(service):
+def client(service, region=None):
+    key = (service, region)
     with _lock:
-        if service not in _clients:
-            _clients[service] = boto3.session.Session().client(
+        if key not in _clients:
+            _clients[key] = boto3.session.Session().client(
                 service,
+                region_name=region,
                 config=Config(
                     connect_timeout=3,
                     read_timeout=10,
@@ -34,7 +36,7 @@ def client(service):
                     retries={"total_max_attempts": 1},
                 ),
             )
-        return _clients[service]
+        return _clients[key]
 
 
 def call(service, operation, **params):
@@ -50,7 +52,9 @@ def call(service, operation, **params):
 
 def _request(service, operation, **params):
     try:
-        return getattr(client(service), operation)(**params)
+        region = params.pop("region", None)
+        sdk = client(service, region) if region else client(service)
+        return getattr(sdk, operation)(**params)
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code")
         if not isinstance(code, str) or not re.fullmatch(

@@ -9,7 +9,7 @@ from psycopg_pool import PoolTimeout, TooManyRequests
 
 from app.db import policies
 from app.llm.router import ModelError
-from app.rag import documents, embed
+from app.rag import documents, embed, rerank
 from app.rag.chunk import load_chunks
 from app.rag.hybrid import combine, search_scopes
 
@@ -100,10 +100,11 @@ def retrieve_documents(query, indices, backend):
                 redacted,
                 result["embedding"],
                 tuple(corpora),
-                limit=5,
+                limit=rerank.window(backend, corpora, 5),
                 corpora=corpora,
                 lexical=lexical,
             )
+        groups = rerank.rerank(backend, redacted, groups, corpora, 5)
         return [list(groups[s].ranked + groups[s].supporting) for s in corpora]
     except (
         OSError,

@@ -25,7 +25,7 @@ from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
-from app.rag import document_rules, documents, embed, pdf_vectors
+from app.rag import document_rules, documents, embed, pdf_vectors, rerank
 from app.rag.chunk import load_chunks, metadata, policy_scope, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import Evidence, search_scopes
@@ -44,6 +44,7 @@ class ChatSettings(BaseSettings):
         env_file=".env", env_prefix="CHAT_", extra="ignore"
     )
     enabled: bool = False
+    rerank_region: str | None = Field(default=None, pattern=r"^[a-z]{2}-[a-z]+-\d$")
     pdf_vectors: bool = False
     document_selection: bool = False
     intent_model_enabled: bool = False
@@ -203,11 +204,14 @@ class ChatService:
 
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
+        self.rerank_region = settings.rerank_region if self.enabled else None
         self.pdf_vectors = self.enabled and settings.pdf_vectors
         self.document_selection = self.enabled and settings.document_selection
         self.topic = None
         self.cache_profile = (
-            self.router.settings.model_dump_json() if self.enabled else ""
+            (self.router.settings.model_dump_json(), self.rerank_region)
+            if self.enabled
+            else ""
         )
         self.intent_model = (
             self.router if self.enabled and settings.intent_model_enabled else None
@@ -230,7 +234,19 @@ class ChatService:
         embed.validate(result)
         with self.trace.stage("retrieval"), connect() as conn:
             conn.execute("SET TRANSACTION READ ONLY")
-            return search_scopes(conn, text, result["embedding"], scopes)
+            groups = search_scopes(
+                conn,
+                text,
+                result["embedding"],
+                scopes,
+                limit=rerank.window(self, scopes, 3),
+            )
+        corpus = load_chunks()
+        corpora = {
+            scope: [c for c in corpus if (c.plan_id, c.version) == scope]
+            for scope in scopes
+        }
+        return rerank.rerank(self, text, groups, corpora, 3)
 
 
 def unavailable():

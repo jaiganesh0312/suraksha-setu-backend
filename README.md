@@ -650,3 +650,14 @@ indexes also refresh postings when the topic vocabulary changes.
 This reload covers public retrieval. Provision new products separately for
 checkout and eligibility, and run the existing vector import when wording
 changes. Registry reload never initiates paid embedding generation.
+
+### Optional semantic reranking
+
+Set `CHAT_RERANK_REGION` only when the selected AWS region is approved for
+redacted questions and public policy text and the account can invoke Amazon
+Rerank v1 there. Leaving it unset disables the additional calls. With hosted
+hybrid retrieval enabled, up to 20 candidates per plan are reranked after
+the database connection closes. Comparisons above three plans skip reranking.
+The service sends at most 4,000 characters per candidate for scoring and
+retains the full source for citations. Invalid rankings and AWS failures
+preserve hybrid order. Inspect the rerank timing and fallback trace fields.
