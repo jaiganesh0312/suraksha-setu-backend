@@ -1,0 +1,208 @@
+{
+  "interpretation": [
+    [
+      "AAR01: Is cosmetic surgery necessitated by cancer mentioned as an exception?",
+      {
+        "AAR01/5.5": "Excluded: plastic or cosmetic surgery unless needed after an Accident, burns or cancer"
+      }
+    ],
+    [
+      "GBH05: How does the document define portability in terms of changing insurers?",
+      {
+        "GBH05/2.32": "Portability means transfer to another insurer with credit for waiting periods served."
+      }
+    ],
+    [
+      "GRP09: What does grace period mean for a payment that missed its due date?",
+      {
+        "GRP09/2.15": "Grace Period means the time after the due date within which the premium may be paid to keep continuity benefits."
+      }
+    ],
+    [
+      "KUT02: Under modern treatments what percentage applies to deep brain stimulation?",
+      {
+        "KUT02/3.13": "Robotic surgery, deep brain stimulation, oral chemotherapy, immunotherapy, stem cell therapy and similar are payable up to 50% of the Sum Insured per Policy Year"
+      }
+    ],
+    [
+      "MAT04: When can the insurer condone a reimbursement submission delay?",
+      {
+        "MAT04/7.3": "Submit documents within 30 days of discharge"
+      }
+    ],
+    [
+      "MDH07: Which charges escape proportionate deduction when a costlier room is taken?",
+      {
+        "MDH07/6.2": "If a room above the eligible limit is chosen, room rent is paid at the eligible rate and associated medical expenses are reduced in the same ratio"
+      }
+    ],
+    [
+      "NAR08: What emergency exception appears in the excluded providers clause?",
+      {
+        "NAR08/5.8": "Excluded: treatment at a hospital We have specifically delisted, except to stabilise an Emergency"
+      }
+    ],
+    [
+      "PRM10: How much credit for a previous waiting period transfers on migration?",
+      {
+        "PRM10/4.4": "Credit is given for periods served under a previous health policy on Portability or Migration, to the extent of the previous Sum Insured and provided there is no break beyond the Grace Period."
+      }
+    ],
+    [
+      "SUP06: What is the definition of a network provider in this wording?",
+      {
+        "SUP06/2.27": "Network Provider means a Hospital empanelled by Us or Our TPA to give Cashless Facility."
+      }
+    ],
+    [
+      "VAR03: How is professional rock climbing treated under hazardous sports?",
+      {
+        "VAR03/5.6": "Excluded: injury while participating professionally in adventure sports such as para-jumping, rock climbing or scuba diving"
+      }
+    ]
+  ],
+  "combined": [
+    [
+      "AAR01: Contrast the notice for premium revision with notice for withdrawal of the product.",
+      {
+        "AAR01/8.5": "Premium may be revised with prior notice of at least three months.",
+        "AAR01/9.11": "If the product is withdrawn, We give 90 days notice and offer migration with continuity of benefits."
+      }
+    ],
+    [
+      "GBH05: Compare the time taken for a cashless discharge response and final claim settlement.",
+      {
+        "GBH05/7.2": "Send the pre-authorisation form through the Network Provider",
+        "GBH05/7.5": "We settle or reject a claim within 15 days of receiving the last necessary document"
+      }
+    ],
+    [
+      "GRP09: Is established fraud an exception to the moratorium and what must be repaid?",
+      {
+        "GRP09/9.3": "A claim supported by false documents is forfeited and amounts already paid for it must be repaid.",
+        "GRP09/8.7": "After 60 continuous months no claim is contested except for established fraud."
+      }
+    ],
+    [
+      "KUT02: Explain the separate triggers for a health check-up and restoration of sum insured.",
+      {
+        "KUT02/3.9": "Once after every 3 claim free Policy Year(s), up to INR 2,500",
+        "KUT02/3.11": "100% restored once in a Policy Year after exhaustion, for an unrelated illness only"
+      }
+    ],
+    [
+      "MAT04: Distinguish disclosure of material facts on the proposal from updates after an occupation change.",
+      {
+        "MAT04/9.1": "All material facts must be disclosed truthfully in the Proposal Form",
+        "MAT04/9.4": "Changes in occupation or residence must be notified at renewal."
+      }
+    ],
+    [
+      "MDH07: How does the initial waiting period differ from the one for pre-existing conditions?",
+      {
+        "MDH07/4.1": "Illness contracted within 15 days of the first policy start date is not payable",
+        "MDH07/4.2": "Pre-Existing Diseases and their direct complications are excluded until 3 months of continuous coverage"
+      }
+    ],
+    [
+      "NAR08: What are the two deadlines for emergency admission notification and submitting reimbursement paperwork?",
+      {
+        "NAR08/7.1": "Emergency admissions must be notified within 36 hours of admission",
+        "NAR08/7.3": "Submit documents within 45 days of discharge"
+      }
+    ],
+    [
+      "PRM10: Contrast the free look period and the written notice for cancellation by insured.",
+      {
+        "PRM10/8.3": "A new Policy may be returned within 30 days of receipt",
+        "PRM10/8.6": "The Insured Person may cancel with 7 days written notice"
+      }
+    ],
+    [
+      "SUP06: Are pre-hospitalisation costs and post-hospitalisation bills subject to different time windows?",
+      {
+        "SUP06/3.2": "Medical expenses incurred up to 60 days before admission for the same Illness or Injury, provided the in-patient claim is accepted",
+        "SUP06/3.3": "Medical expenses incurred up to 90 days after discharge, provided the in-patient claim is accepted"
+      }
+    ],
+    [
+      "VAR03: What age condition governs co-payment and when is the additional zone co-payment waived?",
+      {
+        "VAR03/6.1": "Co-payment: 30% on every admissible claim where the Insured Person is aged 60 years or above at the time of admission",
+        "VAR03/6.4": "A person paying Zone B premium who takes treatment in a Zone A city bears an additional 20% co-payment, except for Accidents"
+      }
+    ]
+  ],
+  "compare": [
+    [
+      "AAR01 and GBH05: Compare the dental treatment exclusions for accident-related hospital care.",
+      {
+        "AAR01/5.17": "Excluded: dental care unless required due to an Accident and needing hospitalisation",
+        "GBH05/5.17": "Excluded: dental care unless required due to an Accident and needing hospitalisation"
+      }
+    ],
+    [
+      "GBH05 and GRP09: Compare the governing law and dispute venue in the two wordings.",
+      {
+        "GBH05/9.9": "The Policy is governed by Indian law and disputes go to courts in India.",
+        "GRP09/9.9": "The Policy is governed by Indian law and disputes go to courts in India."
+      }
+    ],
+    [
+      "GRP09 and KUT02: Compare how day care treatment differs from an ordinary outpatient consultation.",
+      {
+        "GRP09/3.5": "The procedures listed in Annexure B are covered without the 24 hour requirement",
+        "KUT02/3.5": "The procedures listed in Annexure B are covered without the 24 hour requirement"
+      }
+    ],
+    [
+      "KUT02 and MAT04: Compare the allowance for a registered road ambulance following an emergency.",
+      {
+        "KUT02/3.4": "Up to INR 2,500 per Hospitalisation for transfer by a registered ambulance in an Emergency",
+        "MAT04/3.4": "Up to INR 2,000 per Hospitalisation for transfer by a registered ambulance in an Emergency"
+      }
+    ],
+    [
+      "MAT04 and MDH07: Compare when each plan begins covering a pre-existing disease and direct complications.",
+      {
+        "MAT04/4.2": "Pre-Existing Diseases and their direct complications are excluded until 48 months of continuous coverage",
+        "MDH07/4.2": "Pre-Existing Diseases and their direct complications are excluded until 3 months of continuous coverage"
+      }
+    ],
+    [
+      "MDH07 and NAR08: Compare the amount payable toward organ donor expenses during harvesting.",
+      {
+        "MDH07/3.8": "Hospitalisation expenses of the donor for harvesting the organ, up to INR 100,000",
+        "NAR08/3.8": "Hospitalisation expenses of the donor for harvesting the organ, up to INR 300,000"
+      }
+    ],
+    [
+      "NAR08 and PRM10: Compare the renewal terms for customers with previous claims.",
+      {
+        "NAR08/8.4": "Renewal is lifelong except for fraud or misrepresentation",
+        "PRM10/8.4": "Renewal is lifelong except for fraud or misrepresentation"
+      }
+    ],
+    [
+      "PRM10 and SUP06: Compare notification deadlines for a scheduled hospital admission.",
+      {
+        "PRM10/7.1": "Emergency admissions must be notified within 48 hours of admission",
+        "SUP06/7.1": "Emergency admissions must be notified within 48 hours of admission"
+      }
+    ],
+    [
+      "SUP06 and VAR03: Compare the period of eligible expenses following discharge under post-hospitalisation.",
+      {
+        "SUP06/3.3": "Medical expenses incurred up to 90 days after discharge, provided the in-patient claim is accepted",
+        "VAR03/3.3": "Medical expenses incurred up to 60 days after discharge, provided the in-patient claim is accepted"
+      }
+    ],
+    [
+      "VAR03 and AAR01: Compare the maximum earned cumulative bonus relative to basic cover.",
+      {
+        "VAR03/3.10": "5% of the base Sum Insured for each claim free year, capped at 50%",
+        "AAR01/3.10": "5% of the base Sum Insured for each claim free year, capped at 50%"
+      }
+    ]
+  ]
+}

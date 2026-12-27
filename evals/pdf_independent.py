@@ -135,7 +135,7 @@ if __name__ == "__main__":
     suite.add_argument(
         "--holdout", action="store_const", dest="suite", const="pdf_holdout.json"
     )
-    for name in ("broad", "reserve", "confirmation", "audit"):
+    for name in ("broad", "reserve", "confirmation", "audit", "century", "blind"):
         suite.add_argument(
             f"--{name}", action="store_const", dest="suite", const=f"pdf_{name}.json"
         )

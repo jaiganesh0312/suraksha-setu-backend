@@ -317,3 +317,78 @@ The extra references were one schedule and two fraud clauses alongside
 the requested moratorium provisions. All belonged to the requested plans.
 No audit result was used to adjust the application. Ten audit questions
 are insufficient to estimate accuracy across real customer requests.
+
+### Hundred-question evaluation and independent verification
+
+The application baseline was `87cb59f`. The new evaluation has ten groups
+of ten, each covering every product. A separate 30-question verification
+set spans the same products with new wording. Questions were authored from
+the fictional policy wording, with expected sections and first-sentence
+anchors saved separately from the HTTP message. The scorer requires the
+whole matching versioned excerpt in the answer. The ambiguous cases require
+a clarification or abstention with no citations. Related topics repeat.
+This is a check on unseen questions about known policies.
+
+| File | SHA-256 frozen before first run |
+| --- | --- |
+| pdf_century.json | `2ecc791fd15420ef7585d20aa2f729a9bc4210e8f66f3a5cc1d67a59ffc2d5cd` |
+| pdf_blind.json | `16b20b579b60e018fb13391ae5986bbf5b59adf71d69652a30ca06d5d0428726` |
+
+Run `uv run python -m evals.pdf_independent --century` or use `--blind`
+for the verification set. Add `--live` only for an authorized paid run
+with an isolated seeded database, imported vectors and a new guest budget.
+The service uses local rendering when appropriate, including comparisons.
+No expected section or answer is passed to retrieval.
+
+| First run | Offline | AWS enabled |
+| --- | ---: | ---: |
+| Definitions | 2 | 9 |
+| Exclusions | 10 | 10 |
+| Continuity | 9 | 10 |
+| Benefit terms | 9 | 10 |
+| Claims | 9 | 10 |
+| Paired clauses | 9 | 9 |
+| Administrative comparisons | 10 | 10 |
+| Coverage comparisons | 9 | 9 |
+| Policy wording | 8 | 10 |
+| Ambiguity | 9 | 9 |
+| Total | 84/100 | 96/100 |
+
+The first AWS-enabled run used 89 Comprehend, 89 Titan and 68 Converse
+operations. There were 68 generation paths, 31 document paths, one refusal
+and no provider fallbacks. It missed the policy year definition, refused
+a public claim-free benefits question, abstained on a comparison of
+different benefit types and guessed a subject for an unspecified option.
+
+Review identified a fifth issue outside the pass criteria. The dental
+answer included a cosmetic surgery citation because both provisions
+mentioned accidents. Retrieval now filters unrelated exclusions when the
+question identifies a specific exclusion. The review also found that a
+longer definition title could hide a separately requested shorter title.
+Glossary lookup now resolves each mention separately. The last overlap
+refinement was unit tested during the verification run and did not use
+verification labels.
+
+The 16 distinct main cases missed in either mode and the dental question
+were replayed with AWS enabled. An experimental prompt still included
+the extra citation and caused an abstention on endorsements. That prompt
+was reverted. Both cases passed a targeted rerun with just the requested
+citations. The automated offline regression exercises all 100 cases.
+These targeted live checks do not constitute a second full live run.
+
+| First attempt on separate verification set | Offline | AWS enabled |
+| --- | ---: | ---: |
+| Interpretation | 10/10 | 10/10 |
+| Paired clauses | 10/10 | 10/10 |
+| Comparisons | 10/10 | 10/10 |
+| Total | 30/30 | 30/30 |
+
+Every verification question used Comprehend and Titan in the live run.
+Twenty used Converse for evidence selection. The ten comparisons were
+rendered from retrieved documents. There were no provider fallbacks.
+Two additional in-plan references defined migration and portability
+alongside the waiting-period credit provision. No wrong-plan citations
+were observed. Comparing the glossary result lists before and after the
+overlap refinement gave identical lists for all 40 question/product pairs.
+This result measures evidence coverage on fictional wordings. It does not
+measure completeness of reasoning or general accuracy on real policies.

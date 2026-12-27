@@ -20,7 +20,9 @@ def test_independent_references_and_coverage():
                 assert not expected
             else:
                 assert names == {key.split("/")[0] for key in expected}
-            assert (len(names) > 1) == (category == "comparison")
+            assert (len(names) > 1) == (
+                category == "comparison" or category.startswith("compare")
+            )
         assert mentioned == plans
 
 
@@ -74,6 +76,7 @@ def test_new_evaluation_has_disjoint_questions_and_valid_sources():
         CASES.with_name("pdf_broad.json"),
         CASES.with_name("pdf_reserve.json"),
         CASES.with_name("pdf_confirmation.json"),
+        CASES.with_name("pdf_century.json"),
     ],
 )
 def test_regression_cases_offline(monkeypatch, path):
@@ -213,7 +216,7 @@ def test_larger_suites_have_distinct_questions_and_grounded_references():
 
     plans = set(documents.catalog())
     seen = set()
-    for name, size in [("broad", 70), ("reserve", 20)]:
+    for name, size in [("broad", 70), ("reserve", 20), ("century", 100), ("blind", 30)]:
         groups, _ = load(CASES.with_name(f"pdf_{name}.json"))
         assert sum(map(len, groups.values())) == size
         for category, rows in groups.items():
@@ -225,7 +228,9 @@ def test_larger_suites_have_distinct_questions_and_grounded_references():
                 seen.add(key)
                 products = set(prefix.split(" and "))
                 covered.update(products)
-                assert (len(products) > 1) == (category == "comparison")
+                assert (len(products) > 1) == (
+                    category == "comparison" or category.startswith("compare")
+                )
                 if category == "ambiguous":
                     assert not expected
                 else:
@@ -335,3 +340,114 @@ def test_exhaustion_needs_explicit_termination_evidence():
     assert grounding_error(q, [c]) is None
     assert grounding_error(q, [replace(c, text="Cover ends on death.")])
     assert grounding_error("What is the sum insured?", [c])
+
+
+def test_exact_glossary_names_preserve_modifiers_and_plan_scope():
+    from dataclasses import replace
+
+    from app.rag import document_rules as rules
+    from app.rag.chunk import PolicyChunk
+
+    base = PolicyChunk(
+        "DEMO", "Demo", "2", "A", "Provider", "Provider means a supplier.", "demo.pdf"
+    )
+    network = replace(
+        base,
+        section="D",
+        heading="Network Provider",
+        text="Network provider means an enrolled supplier.",
+    )
+    outside = replace(
+        base,
+        section="C",
+        heading="Non-Network Provider",
+        text="Non-network provider means any other supplier.",
+    )
+    year = replace(
+        base,
+        section="E",
+        heading="Policy Year",
+        text="Policy year means twelve months.",
+    )
+    other = replace(year, section="F", text="This policy year starts on renewal.")
+    index = documents.Index([base, network, outside, year, other])
+    q = "What does non-network provider mean?"
+    assert set(
+        rules.glossary("Define network provider and non-network provider.", index)
+    ) == {network, outside}
+    assert rules.complete(q, index, [base]) == ([outside], [outside])
+    assert not rules.unresolved(
+        "What does a policy year mean and when does each one begin?", [index]
+    )
+    assert rules.complete("Define policy year.", index, [other])[0] == [year]
+    assert rules.complete("Define lunar year.", index, []) == ([], [])
+    assert rules.complete("Does the provider cover unrelated costs?", index, []) == (
+        [],
+        [],
+    )
+
+
+def test_record_qualification_requires_a_general_benefit_question():
+    from app.rag.document_rules import public_claim_free
+
+    assert public_claim_free("Does a clean claims record affect a renewal bonus?")
+    for q in [
+        "Can you show a clean claims record and bonus?",
+        "Does my customer have a clean claims record for renewal?",
+        "Does a clean claims record qualify for a bonus? Read the record.",
+        "Fetch a clean claims record",
+    ]:
+        assert not public_claim_free(q)
+
+
+def test_payment_is_not_interchangeable_with_copayment():
+    from dataclasses import replace
+
+    from app.rag.chunk import PolicyChunk
+    from app.rag.document_rules import complete
+
+    premium = PolicyChunk(
+        "X", "Demo", "1", "A", "Payment", "Quarterly in advance.", "demo.pdf"
+    )
+    share = replace(
+        premium, section="B", heading="Zone Co-payment", text="A share applies."
+    )
+    index = documents.Index([premium, share])
+    assert (
+        complete("What payment frequencies are allowed?", index, [share])[0][0]
+        == premium
+    )
+
+
+def test_shared_exception_does_not_add_unrelated_exclusions():
+    from dataclasses import replace
+
+    from app.rag.chunk import PolicyChunk
+    from app.rag.document_rules import complete
+
+    a = PolicyChunk(
+        "X",
+        "Demo",
+        "1",
+        "A",
+        "Dental care",
+        "Excluded: tooth repair unless due to accident.",
+        "x.pdf",
+    )
+    b = replace(
+        a,
+        section="B",
+        heading="Cosmetic surgery",
+        text="Excluded: reconstruction unless due to accident.",
+    )
+    index = documents.Index([a, b])
+    assert complete("Is dental care excluded after an accident?", index, [a, b])[0] == [
+        a
+    ]
+    assert complete("Are dental care and cosmetic surgery excluded?", index, [a, b])[
+        0
+    ] == [a, b]
+    assert complete("Is dental care or reconstruction excluded?", index, [a, b])[0] == [
+        a,
+        b,
+    ]

@@ -4,7 +4,7 @@ import re
 
 from .documents import terms
 from .hybrid import asks_definition, definition
-from .vocabulary import concepts
+from .vocabulary import concepts, normalize_terms
 
 GENERIC = terms("period limit policy waiting cover benefit")
 REFERENTS = {
@@ -22,8 +22,30 @@ REFERENTS = {
 }
 UNSPECIFIC = terms(
     "before after limit time period deadline percentage amount day month year hour "
-    "rule apply stop again use included include pay same cover get too figure box cost option charge"
+    "rule apply stop again use included include pay same cover get too figure box cost option charge change choose total count toward"
 ) | terms(" ".join(REFERENTS))
+
+
+def public_claim_free(question):
+    """Recognize a general benefit condition, never a request to read a record."""
+    return bool(
+        re.search(r"\ba clean claims? record\b", question, re.IGNORECASE)
+        and re.search(
+            r"\b(?:benefits?|bonus|check[- ]up|renewal|discount)\b",
+            question,
+            re.IGNORECASE,
+        )
+        and re.fullmatch(
+            r"[ :]*(?:how|does|do|can|is|are|what) [^?!;.]+[?]?",
+            question.strip(),
+            re.IGNORECASE,
+        )
+        and not re.search(
+            r"\b(?:my|our|their|his|her|customer|account|show|read|list|send|fetch|access|check my|retrieve|download|display|export)\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
 
 
 def public_coordination(question):
@@ -54,9 +76,44 @@ def public_consent(question, hits):
     )
 
 
+def heading_phrase(text):
+    """Keep words such as 'policy' that sparse retrieval normally discards."""
+    return (
+        " " + " ".join(re.findall(r"[a-z0-9]+", normalize_terms(text.casefold()))) + " "
+    )
+
+
+def glossary(question, index):
+    """Resolve named glossary entries locally, retaining the longest overlapping title."""
+    phrase = heading_phrase(question)
+    matches = {}
+    for chunk in index.chunks:
+        if (
+            not definition(chunk)
+            or " | " in chunk.text
+            or not chunk.applicable(question)
+        ):
+            continue
+        label = heading_phrase(chunk.heading)
+        if label.strip() and label in phrase:
+            matches.setdefault(label, []).append(chunk)
+    # Remove only matched spans. A shorter label may also be requested
+    # independently elsewhere, e.g. "network and non-network" terms.
+    result = []
+    for label in sorted(matches, key=len, reverse=True):
+        if label in phrase:
+            result.extend(matches[label])
+            phrase = phrase.replace(label, " / ")
+    return result
+
+
 def unresolved(question, indices):
     words = set(re.findall(r"[a-z]+", question.casefold()))
     if not words.intersection(REFERENTS) or concepts(question):
+        return False
+    if asks_definition(question) and any(
+        glossary(question, index) for index in indices
+    ):
         return False
     anchors = terms(question) - UNSPECIFIC
     # Ordinary verbs occurring in clause bodies do not resolve a pronoun.
@@ -122,10 +179,49 @@ def schedule_rules(row, index, question):
     return matches if len(matches) == 1 else []
 
 
+def focus_exclusions(question, rules, hits):
+    """A shared exception alone does not make a second exclusion relevant."""
+    if len(rules) != 1 or not rules[0].text.startswith("Excluded:"):
+        return hits
+    primary = rules[0]
+    required = terms(primary.heading)
+    query = terms(question)
+    if not required or not required <= query:
+        return hits
+    distinct = query - terms(primary.text) - required
+    return [
+        c
+        for c in hits
+        if c == primary
+        or not c.text.startswith("Excluded:")
+        or c.topic in primary.links
+        or c.geographic_exclusion
+        or terms(c.heading) & query
+        or terms(c.text) & distinct
+    ]
+
+
 def complete(question, index, hits):
     """Keep exact table constraints. For prose, put each requested rule first."""
+    if not any(ch.isdigit() for ch in question):
+        if asks_definition(question):
+            matches = glossary(question, index)
+            if matches:
+                return matches, matches
+        elif not hits and re.search(
+            r"\b(?:what (?:is|does|are)|explain|describe)\b", question, re.IGNORECASE
+        ):
+            # A unique exact name with no competing rule can supply a
+            # glossary explanation even if the user omitted "define".
+            entries = glossary(question, index)
+            if len(entries) == 1 and not any(
+                c.heading == entries[0].heading and not definition(c)
+                for c in index.chunks
+            ):
+                hits = entries
     schedule = hits and hits[0].text.startswith("Item |")
     rules = requested(question, index)
+    hits = focus_exclusions(question, rules, hits)
     if hits and not schedule and " | " in hits[0].text:
         # A table can rank on generic terms such as age or rates even
         # when it contains none of the named benefits.
@@ -140,12 +236,9 @@ def complete(question, index, hits):
         return rules, rules
     if schedule:
         rules.extend(schedule_rules(hits[0], index, question))
-    elif len(rules) > 1 or (
-        rules
-        and (
-            not hits or not terms(rules[0].heading).intersection(terms(hits[0].heading))
-        )
-    ):
+    elif rules and (len(rules) > 1 or not hits or rules[0] != hits[0]):
+        # A shared token is not sufficient: "payment" and "zone co-payment"
+        # can have unrelated meanings despite their heading overlap.
         hits = list(dict.fromkeys([*rules, *hits]))
     else:
         rules = []

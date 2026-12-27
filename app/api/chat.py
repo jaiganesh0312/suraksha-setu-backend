@@ -331,6 +331,14 @@ def handle_chat(body, request, credentials, response, backend):
         with request.state.trace.stage("rewrite"):
             text = resume_public(text, turns, backend)
     pdf_matches = documents.identify(text)
+    if pdf_matches and document_rules.public_claim_free(pdf_matches[0][1]):
+        text = re.sub(
+            r"\ba clean claims? record\b",
+            "a claim-free period",
+            text,
+            flags=re.IGNORECASE,
+        )
+        pdf_matches = documents.identify(text)
     if pdf_matches and document_rules.public_coordination(pdf_matches[0][1]):
         text = re.sub(
             r"\banother policy\b", "a second policy", text, flags=re.IGNORECASE
