@@ -100,3 +100,32 @@ and hybrid scored 27 and 46 respectively. Hybrid missed first place on all
 co-payment and post-discharge probes and 12 of 20 existing-condition pairs.
 This measures heading retrieval only. Inspect alternative valid evidence
 before interpreting misses as incorrect answers.
+
+### PDF reranking and live selection verification
+
+After fusion, PDF retrieval can promote a matching operative heading using
+contextual vocabulary in `data/policy_topics.json`. A high-ranked definition
+also supplies a heading for finding the corresponding benefit in the same
+scope. The selector rejects a definition alone when the corresponding rule
+is present, except for definition requests. This is a metadata-assisted
+reranker. No new embedding model was trained.
+
+The ranking diagnostics now use 20 lexical candidates as in the service
+and exclude definitions from benefit hits. With the reranker disabled,
+the six synthetic questions scored 27/58 first and 46/58 within five.
+With it enabled they scored 58/58 on both. The transfer set scored 144/144
+on both. These are development regressions with repeated templates. They
+do not estimate general customer accuracy or test routing.
+
+Run `uv run python -m evals.pdf_live --live` only against an isolated seeded
+database with the imported vectors and an authorized AWS account. This
+makes paid requests. The harness uses an empty in-memory response cache,
+enables PDF vectors and document selection for the run, and disables the
+optional intent classifier. Five synthetic HTTP questions across three
+products exercised Comprehend PII detection, Titan embedding, pgvector HNSW,
+and Nova Lite source-ID selection. The application renders verified wording.
+The first run passed four of five. Invalid JSON caused a safe abstention.
+After prompt changes and tightening checks for extraneous references, all
+five returned the expected plan, section, condition and complete excerpt.
+The cases were used during debugging. This smoke test provides limited
+coverage and model responses can vary.

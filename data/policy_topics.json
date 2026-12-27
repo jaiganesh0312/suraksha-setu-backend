@@ -91,6 +91,24 @@
     "what is the waiting period for pre-existing conditions?": "wait",
     "what is the room rent limit?": "room"
   },
+  "concepts": {
+    "co-payment": [
+      ["co payment", "copay", "patient share", "my share", "out of pocket"],
+      ["percentage", "percent", "fraction", "portion", "share"], ["bill", "claim", "expenses", "cost"], ["pay", "bear", "myself", "mine", "owe"]
+    ],
+    "pre-existing disease": [
+      ["pre existing", "existing illness", "prior condition"],
+      ["illness", "condition", "disease", "diagnosed", "diagnosis", "ailment"], ["already", "previously", "before", "prior"], ["wait", "waiting", "entry", "policy began", "enrolled"]
+    ],
+    "post-hospitalisation": [
+      ["post hospitalisation"],
+      ["after discharge", "following discharge", "after leaving hospital", "once discharged", "after being discharged"], ["expense", "expenses", "bills", "follow up", "costs", "consultations", "care", "medicines"]
+    ],
+    "pre-hospitalisation": [
+      ["pre hospitalisation"],
+      ["before admission", "prior to admission", "before hospitalisation", "before being admitted"], ["tests", "scans", "expenses", "bills", "costs", "consultations"]
+    ]
+  },
   "vocabulary": {
     "hospitalisation": [
       "hospitalization",

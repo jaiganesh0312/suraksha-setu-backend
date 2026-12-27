@@ -28,7 +28,7 @@ def unit(vector):
 def rankings(index, rows, query, vector):
     corpus = [c for c, _ in rows]
     scope = (corpus[0].plan_id, corpus[0].version)
-    words = [c for c in index.search(query) if " | " not in c.text]
+    words = [c for c in index.search(query, limit=20) if " | " not in c.text]
     dense = sorted(
         ((c, sumprod(vector, v)) for c, v in rows),
         key=lambda hit: hit[1],
@@ -48,6 +48,10 @@ def transfer():
     evaluate(queries, TARGETS)
 
 
+def operative(chunk, target):
+    return chunk.heading == target and " means " not in chunk.text.casefold()
+
+
 def evaluate(queries, targets):
     hits = Counter()
     misses = Counter()
@@ -59,15 +63,15 @@ def evaluate(queries, targets):
         for query, vector in queries:
             groups = rankings(index, rows, query, vector)
             target = targets[query.partition(" in Setu ")[0]]
-            if not any(c.heading == target for c in prose):
+            if not any(operative(c, target) for c in prose):
                 skipped += 1
                 continue
             total += 1
             for method, ranked in groups.items():
-                if not ranked or ranked[0].heading != target:
+                if not ranked or not operative(ranked[0], target):
                     misses[method, target] += 1
                 for k in (1, 5):
-                    hits[method, k] += any(c.heading == target for c in ranked[:k])
+                    hits[method, k] += any(operative(c, target) for c in ranked[:k])
     if not total:
         raise ValueError("No comparable PDF clauses")
     print(f"{total} eligible pairs, {skipped} missing target headings")

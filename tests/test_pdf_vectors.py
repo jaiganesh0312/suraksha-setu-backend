@@ -85,3 +85,51 @@ def test_cache_only_pdf_scan(tmp_path, monkeypatch):
     embed.build(chunks, tmp_path)
     with pytest.raises(ValueError, match="limit"):
         embed.build(chunks, tmp_path, limit=1)
+
+
+def test_dense_definition_finds_same_heading_rule_without_product_hints():
+    from app.rag.hybrid import combine
+
+    definition = replace(
+        sample()[0], heading="Travel assistance", text="Assistance means help."
+    )
+    rule = replace(definition, section="99", text="Limited to three journeys.")
+    scope = ("DEMO", "2.0")
+    for question, match, expected in [
+        ("How many trips are allowed?", definition, rule),
+        ("Define travel assistance", rule, definition),
+    ]:
+        result = combine(question, scope, [], [(match, 0.8)], corpus=[definition, rule])
+        assert result.ranked[0] == expected
+    for other in [replace(rule, version="3"), replace(rule, source="Other.pdf")]:
+        with pytest.raises(ValueError):
+            combine(
+                "Trips?", scope, [], [(definition, 0.8)], corpus=[definition, other]
+            )
+
+
+def test_document_selection_rejects_definition_alone_for_benefit():
+    from app.llm.policy import validate_response
+    from app.rag.hybrid import Evidence
+
+    definition = replace(
+        sample()[0], heading="Co-payment", text="Co-payment means your share."
+    )
+    rule = replace(definition, section="88", text="The share is 10% for adults.")
+    sources = [definition, rule]
+    groups = {("DEMO", "2.0"): Evidence(tuple(sources), ())}
+    raw = '{"status":"answered","citation_ids":[1]}'
+    result = validate_response(
+        raw, None, "How much is the co-payment?", sources, groups
+    )
+    assert result.abstained and result.rule == "definition_without_rule"
+    result = validate_response(raw, None, "Define co-payment", sources, groups)
+    assert result.evidence == (definition,)
+
+
+def test_contextual_concepts_require_all_cues():
+    from app.rag.vocabulary import concepts
+
+    assert not concepts("What percentage of my premium is refundable?")
+    assert not concepts("When do I file paperwork after discharge?")
+    assert concepts("What fraction of the bill do I owe?") == ["co-payment"]

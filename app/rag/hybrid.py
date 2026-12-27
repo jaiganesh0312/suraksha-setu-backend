@@ -8,7 +8,7 @@ from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import MODEL
 from app.rag.location import overseas
 from app.rag.resolver import resolve_plans, retrieve
-from app.rag.vocabulary import normalize_terms
+from app.rag.vocabulary import concepts, normalize_terms
 
 from .settings import settings
 
@@ -110,6 +110,44 @@ def hybrid_search(conn, question, vector, catalog, *, owned=None, limit=3):
     return search_scopes(conn, question, vector, scopes, limit=limit)
 
 
+def asks_definition(question):
+    return bool(
+        re.search(r"\b(?:define|definition|meaning|means?)\b", question, re.IGNORECASE)
+    )
+
+
+def definition(chunk):
+    return " means " in chunk.text.casefold()
+
+
+def rerank_document(question, ranked, corpus):
+    """Recover direct heading matches missed by both candidate generators."""
+    from .documents import terms
+
+    labels = [terms(label) for label in concepts(question)]
+    definitions = asks_definition(question)
+
+    # A dense match to a definition can point to an otherwise missing rule.
+    # Transfer only a matching heading in the same document, never a broad topic.
+    if not labels and ranked and definition(ranked[0]) != definitions:
+        label = terms(ranked[0].heading)
+        if label:
+            labels.append(label)
+    if not labels:
+        return ranked
+    preferred = [
+        c
+        for c in corpus
+        if c.applicable(question)
+        and definition(c) == definitions
+        and terms(c.heading) in labels
+    ]
+    # Preserve fusion order within each tier.
+    return list(
+        dict.fromkeys([c for c in ranked if c in preferred] + preferred + ranked)
+    )
+
+
 def combine(
     question, scope, words, hits, *, limit=5, corpus=None, threshold=MIN_COSINE
 ):
@@ -119,6 +157,8 @@ def combine(
     ):
         raise ValueError("Evidence outside requested scope")
     if corpus is not None:
+        if any((c.plan_id, c.version) != scope for c in corpus):
+            raise ValueError("Corpus outside requested scope")
         known = {c: c for c in corpus}
         if any(c not in known for c in words) or any(c not in known for c, _ in hits):
             raise ValueError("Stale policy index")
@@ -131,6 +171,10 @@ def combine(
         ],
         [c for c in words if c.applicable(question)],
     )
+    if corpus and hits and corpus[0].source.lower().endswith(".pdf"):
+        if any(c.source != corpus[0].source for c in corpus):
+            raise ValueError("Mixed document sources")
+        ranked = rerank_document(question, ranked, corpus)
     # A patient share is a claim co-payment. Do not let "payment" alone
     # promote premium schedules over claim clauses in a single-topic query.
     if re.search(

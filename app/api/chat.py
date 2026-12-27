@@ -1065,6 +1065,12 @@ def document_answer(text, matches, backend):
             and " | " not in groups[0][0].text
         ):
             hits = groups[0][:5]
+            linked = {topic for hit in hits for topic in hit.links}
+            support = tuple(
+                c
+                for c in indices[0].chunks
+                if c.topic in linked and c not in hits and c.applicable(masked)
+            )
             scope = (hits[0].plan_id, hits[0].version)
             try:
                 question = backend.redact(masked)
@@ -1074,16 +1080,7 @@ def document_answer(text, matches, backend):
                     selected = answer_from_evidence(
                         backend.router,
                         question,
-                        {
-                            scope: Evidence(
-                                tuple(hits),
-                                tuple(
-                                    c
-                                    for c in indices[0].chunks
-                                    if c.topic in hits[0].links
-                                ),
-                            )
-                        },
+                        {scope: Evidence(tuple(hits), support)},
                     )
                 return ChatResponse(
                     status="abstained"
