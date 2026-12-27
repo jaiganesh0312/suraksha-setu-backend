@@ -1,0 +1,28 @@
+{
+ "new": [
+    ["CED22: If we change hospitals halfway through the year, when does the network list get checked?", {"CED22/II":"treatment starts"}],
+    ["BAY21: Do I need a receipt to get my recovery travel money back?", {"BAY21/B.2ii":"original taxi receipt"}],
+    ["Cedar Choice: when do all the service allowances reset?", {"CED22/I":"January 1"}],
+    ["Harbour Plus: Who counts as a partner facility on the day I'm admitted?", {"BAY21/A.1.2":"network list"}],
+    ["CED22: Are dental cleanings included or is the exception just for accidental damage?", {"CED22/VII":"emergency admission"}],
+    ["BAY21: If I couldn't ring on time after emergency admission because I was incapacitated, can I explain the delay?", {"BAY21/B.1b":"in writing"}],
+    ["CED22: What's the ambulance allowance on the way to the hospital?", {"CED22/V":"3200"}],
+    ["BAY21: Is there any cover for emergency dental repairs following an accident?", {"BAY21/C.2":"natural teeth"}],
+    ["CED22: Does a home nursing visit need a referral at discharge?", {"CED22/IV":"discharge referral"}],
+    ["BAY21: What's my share if I choose a private room over the shared one?", {"BAY21/B.1a":"extra room cost"}]
+ ],
+ "tables": [
+    ["Cedar Choice: how much does urgent care charge at a non-network centre?", {"CED22/AX":"Urgent care | INR 250 | INR 650"}],
+    ["BAY21: Does a video consultation have to go through the member app?", {"BAY21/AX":"Use the member app."}],
+    ["CED22: Can a referral alone get my MRI scan approved?", {"CED22/AX":"Referral alone is insufficient."}],
+    ["Harbour Plus: Do unused physiotherapy appointments roll over?", {"BAY21/AX":"No rollover."}],
+    ["CED22: Are blood tests allowed without a referral?", {"CED22/AX":"Blood tests | INR 50 | INR 300"}]
+ ],
+ "comparisons": [
+    ["Cedar Choice vs Harbour Plus: What is the fee for an eye exam at a provider outside the network?", {"CED22/AX":"Eye exam | Nil | INR 500","BAY21/AX":"Eye exam | INR 120 | Not covered"}],
+    ["BAY21 and CED22: compare the yearly physiotherapy visit limits.", {"BAY21/AX":"Eight visits","CED22/AX":"Ten visits"}],
+    ["Harbour Plus and Cedar Choice: compare the paperwork deadlines for sending in hospital bills.", {"BAY21/D.1":"28 days","CED22/VIII":"42 days"}],
+    ["BAY21 and CED22: Which one pays for a private room as standard?", {"BAY21/B.1a":"shared room","CED22/IIIa":"private room is included"}],
+    ["Harbour Plus and Cedar Choice: What are the conditions for dental treatment after an accident?", {"BAY21/C.2":"natural teeth","CED22/VII":"emergency admission"}]
+ ]
+}

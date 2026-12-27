@@ -107,6 +107,10 @@ def glossary(question, index):
     return result
 
 
+def phrase_matches(chunk, phrase):
+    return any(heading_phrase(label) in phrase for label in chunk.search_phrases)
+
+
 def unresolved(question, indices):
     words = set(re.findall(r"[a-z]+", question.casefold()))
     if not words.intersection(REFERENTS) or concepts(question):
@@ -116,10 +120,11 @@ def unresolved(question, indices):
     ):
         return False
     anchors = terms(question) - UNSPECIFIC
+    phrase = heading_phrase(question)
     # Ordinary verbs occurring in clause bodies do not resolve a pronoun.
     for index in indices:
         for c in index.chunks:
-            if anchors.intersection(terms(c.heading)):
+            if phrase_matches(c, phrase) or anchors.intersection(terms(c.heading)):
                 return False
             if " | " in c.text and anchors.intersection(
                 terms(c.text.splitlines()[-1].partition(" | ")[0])
@@ -138,6 +143,7 @@ def requested(question, index):
         return []
     labels = {frozenset(terms(label)) for label in concepts(question)}
     query = terms(question)
+    phrase = heading_phrase(question)
     rules = []
 
     for c in index.chunks:
@@ -156,7 +162,7 @@ def requested(question, index):
             items = c.text.partition(":")[2].split(";")
             named = any(terms(item) and terms(item) <= query for item in items)
         explicit = len(heading) >= 2 and heading <= query and bool(heading - GENERIC)
-        if heading in labels or named or explicit:
+        if heading in labels or named or explicit or phrase_matches(c, phrase):
             rules.append(c)
     return rules
 
@@ -229,6 +235,11 @@ def complete(question, index, hits):
         table = terms(hits[0].heading + " " + " ".join(cells[-2:]))
         if (
             not rules
+            or (
+                hits[0].row_label
+                and heading_phrase(hits[0].row_label) in heading_phrase(question)
+                and not any(terms(c.heading) <= terms(question) for c in rules)
+            )
             or any(ch.isdigit() for ch in question)
             or any(terms(c.heading) <= table for c in rules)
         ):

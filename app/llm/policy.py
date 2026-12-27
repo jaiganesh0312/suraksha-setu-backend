@@ -34,6 +34,8 @@ Return only a JSON object. For supported answers use
 {"status":"answered","citation_ids":[1]}
 Prefer the operative benefit, limit, waiting period or exclusion over a definition
 unless asked to define a term. A filing deadline is not a duration of coverage.
+A question about how often a service is available asks for its frequency limit.
+A fixed number of visits or uses answers it even when eligibility is conditional.
 Select the smallest sufficient set of excerpts. Do not include a separate
 waiting period for named procedures unless the question concerns those procedures.
 Select only source IDs. Never return source text.

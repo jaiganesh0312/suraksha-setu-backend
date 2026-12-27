@@ -1,0 +1,85 @@
+{
+  "plan_id": "BAY21",
+  "plan_name": "Harbour Plus",
+  "version": "2026.1",
+  "skip_pages": [
+    1
+  ],
+  "ignore_lines": [
+    "Harbour Plus",
+    "Fictional wording for testing only"
+  ],
+  "table_headers": [
+    [
+      "Service",
+      "In network",
+      "Out of network",
+      "Conditions"
+    ]
+  ],
+  "row_label_column": "Service",
+  "wrap_last_column": true,
+  "topics": {
+    "B.1a": "room",
+    "D.1": "claims"
+  },
+  "search_phrases": {
+    "A.1.1": [
+      "benefit year"
+    ],
+    "A.1.2": [
+      "partner facility",
+      "network list"
+    ],
+    "B.1a": [
+      "private room",
+      "shared room",
+      "room upgrade"
+    ],
+    "B.1b": [
+      "emergency admission",
+      "helpline",
+      "rushed to hospital"
+    ],
+    "B.2i": [
+      "home nursing",
+      "nurse",
+      "nursing rider"
+    ],
+    "B.2ii": [
+      "recovery travel",
+      "taxi",
+      "journey home"
+    ],
+    "C.1": [
+      "knee replacement"
+    ],
+    "C.2": [
+      "dental"
+    ],
+    "D.1": [
+      "reimbursement",
+      "paperwork",
+      "originals"
+    ],
+    "D.2": [
+      "unused visits",
+      "carry forward",
+      "carry them forward",
+      "nursing visits"
+    ]
+  },
+  "headings": {
+    "A.1.1 | Benefit year": "A.1.1",
+    "A.1.2 | Partner facility": "A.1.2",
+    "B.1(a) | Hospital accommodation": "B.1a",
+    "B.1(b) | Emergency admission": "B.1b",
+    "B.2(i) | Home nursing rider": "B.2i",
+    "B.2(ii) | Recovery travel": "B.2ii",
+    "C.1 | Waiting for planned surgery": "C.1",
+    "C.2 | Dental exclusion": "C.2",
+    "D.1 | File a reimbursement claim": "D.1",
+    "D.2 | Renewal and unused visits": "D.2",
+    "Annex A - Member costs": "AX"
+  }
+}

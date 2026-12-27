@@ -222,7 +222,10 @@ class Index:
     def __init__(self, chunks):
         self.chunks = list(chunks)
         self.postings = defaultdict(dict)
+        self.services = []
         for i, c in enumerate(self.chunks):
+            if c.row_label and terms(c.row_label):
+                self.services.append((c.row_label.casefold(), c))
             title = terms(c.heading)
             if " | " in c.text:
                 title |= terms(c.text.splitlines()[-1].split(" | ")[0])
@@ -233,6 +236,17 @@ class Index:
                 )
 
     def search(self, question, limit=5):
+        # A named service can be the only shared term in a long question.
+        # Preserve numeric constraints and avoid choosing between duplicate rows.
+        if self.services and not any(ch.isdigit() for ch in question):
+            named = [
+                c
+                for label, c in self.services
+                if re.search(r"\b" + re.escape(label) + r"\b", question.casefold())
+                and c.applicable(question)
+            ]
+            if len(named) == 1:
+                return named[:limit]
         query = terms(question)
         if not query or (len(query) <= 2 and not query.issubset(self.postings)):
             return []

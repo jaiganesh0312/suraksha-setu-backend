@@ -1,0 +1,52 @@
+{
+  "customer": [
+    ["Harbour Plus: Mum needs a nurse after discharge. Is that automatic or did we have to buy something extra?", {"BAY21/B.2i":"optional"}],
+    ["Cedar Choice: Is there a cap on how often a nurse can come home after hospital?", {"CED22/IV":"six visits"}],
+    ["Harbour Plus - if we upgrade to a private room, do they cut the medicine bill too?", {"BAY21/B.1a":"medicines"}],
+    ["Cedar Choice: they offered us a suite. Who pays the difference?", {"CED22/IIIa":"difference"}],
+    ["Harbour Plus: we rushed to hospital last night, how soon do we need to call the helpline?", {"BAY21/B.1b":"36 hours"}],
+    ["Cedar Choice: do we have to get permission before an emergency admission?", {"CED22/IIIb":"18 hours"}],
+    ["Harbour Plus: can I claim the taxi home after treatment and what's the max?", {"BAY21/B.2ii":"850"}],
+    ["Cedar Choice: does the travel allowance pay for getting home as well as the ambulance ride in?", {"CED22/V":"not covered"}],
+    ["BAY21: what paperwork do I upload for reimbursement and when do you need the originals?", {"BAY21/D.1":"10 days"}],
+    ["CED22: Are scanned copies OK for the hospital invoice? How long do I have?", {"CED22/VIII":"42 days"}]
+  ],
+  "tables": [
+    ["Harbour Plus: How much is an MRI scan outside the network? Is a referral enough?", {"BAY21/AX":"MRI scan | INR 500 | INR 2300"}],
+    ["Cedar Choice: My MRI scan is out of network. What will the plan pay?", {"CED22/AX":"MRI scan | INR 300 | Not covered"}],
+    ["BAY21: How many physiotherapy visits can we use this year?", {"BAY21/AX":"Eight visits per year. No rollover."}],
+    ["CED22: Do I need a referral for physiotherapy and what do I pay in network?", {"CED22/AX":"Physiotherapy | INR 100"}],
+    ["BAY21: are blood tests free at a network clinic?", {"BAY21/AX":"Blood tests | Nil"}],
+    ["CED22: How much do blood tests cost if I go out of network?", {"CED22/AX":"Blood tests | INR 50 | INR 300"}],
+    ["BAY21: how often can I get an eye exam?", {"BAY21/AX":"Eye exam | INR 120"}],
+    ["CED22: Do I pay anything for an eye exam within the network?", {"CED22/AX":"Eye exam | Nil"}],
+    ["BAY21: Does urgent care cover home visits?", {"BAY21/AX":"Excludes home visits."}],
+    ["CED22: Is a video consultation covered if the doctor isn't in network?", {"CED22/AX":"Video consultation | INR 80 | Not covered"}]
+  ],
+  "comparison": [
+    ["Compare Harbour Plus and Cedar Choice on waiting for a planned knee replacement after an accident.", {"BAY21/C.1":"16 month","CED22/VI":"nine continuous"}],
+    ["BAY21 and CED22: which plan includes home nursing without a rider?", {"BAY21/B.2i":"optional","CED22/IV":"included"}],
+    ["Harbour Plus vs Cedar Choice: how much time is there to report an emergency admission?", {"BAY21/B.1b":"36 hours","CED22/IIIb":"18 hours"}],
+    ["BAY21 and CED22: Compare the charges for urgent care in and out of network.", {"BAY21/AX":"Urgent care | INR 350","CED22/AX":"Urgent care | INR 250"}],
+    ["Compare Cedar Choice with Harbour Plus on video consultation costs.", {"CED22/AX":"Video consultation | INR 80","BAY21/AX":"Video consultation | Nil"}]
+  ],
+  "limits": [
+    ["Harbour Plus: Is the benefit year tied to January or to when I joined?", {"BAY21/A.1.1":"certificate"}],
+    ["Cedar Choice: Does the network status I saw last year still count?", {"CED22/II":"treatment starts"}],
+    ["BAY21: I didn't use all the nursing visits. Can I carry them forward?", {"BAY21/D.2":"expire"}],
+    ["CED22: What happens to cover during the grace period?", {"CED22/IX":"20 day"}],
+    ["BAY21: What's the price of that one?", {}]
+  ],
+  "existing": [
+    ["AAR01: hospitalised in a hurry, how long to notify you about an emergency?", {"AAR01/7.1":"48 hours"}],
+    ["GBH05: Is there a survival requirement before the critical illness lump sum is paid?", {"GBH05/3.1":"30 days survival"}],
+    ["GRP09: If I enrolled on time is there still an initial waiting period?", {"GRP09/4.1":"enrolled on time"}],
+    ["KUT02: If the cashless route is turned down can I still lodge a claim?", {"KUT02/7.2":"not a denial"}],
+    ["MAT04: What age triggers a share of the bill under co-payment?", {"MAT04/6.1":"36 years"}],
+    ["MDH07: I missed the paperwork deadline for reasons outside my control. What does the reimbursement rule say?", {"MDH07/7.3":"condoned"}],
+    ["NAR08: how far back will they accept bills for tests before admission?", {"NAR08/3.2":"45 days"}],
+    ["PRM10: is there a ceiling for an ambulance trip to hospital in an emergency?", {"PRM10/3.4":"10,000"}],
+    ["SUP06: What does the wording say about settling the balance across multiple policies?", {"SUP06/7.6":"balance"}],
+    ["VAR03: What is the waiting period for a condition diagnosed before joining?", {"VAR03/4.2":"24 months"}]
+  ]
+}

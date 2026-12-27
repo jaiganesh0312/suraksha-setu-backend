@@ -1,0 +1,18 @@
+{
+ "conditions": [
+    ["BAY21: Can I save my leftover physiotherapy sessions for next year?", {"BAY21/AX":"No rollover."}],
+    ["CED22: My physio clinic says I can book physiotherapy without seeing anyone first. Do I need a referral?", {"CED22/AX":"Referral required."}],
+    ["Harbour Plus: Should I book the MRI scan first and ask for approval afterwards?", {"BAY21/AX":"Approval before booking."}],
+    ["Cedar Choice: Can urgent care send somebody to my flat?", {"CED22/AX":"No home service."}],
+    ["BAY21: What paperwork should I bring for blood tests?", {"BAY21/AX":"Prescription required."}],
+    ["CED22: Can I pick just any doctor for a video consultation?", {"CED22/AX":"Use a listed provider."}],
+    ["BAY21: Is a second eye exam in the same year allowed?", {"BAY21/AX":"One exam per year."}],
+    ["CED22: If I go outside the network for an eye exam, what is my bill?", {"CED22/AX":"Eye exam | Nil | INR 500"}]
+ ],
+ "contrast": [
+    ["BAY21: Can I exchange unused nursing visits for money instead?", {"BAY21/D.2":"exchanged for cash"}],
+    ["CED22: If I renew in the grace period will services during the gap count?", {"CED22/IX":"gap are not covered"}],
+    ["Compare BAY21 and CED22 for physiotherapy sessions per year.", {"BAY21/AX":"Eight visits","CED22/AX":"Ten visits"}],
+    ["Compare Harbour Plus and Cedar Choice on the out of network cost of blood tests.", {"BAY21/AX":"Blood tests | Nil | INR 250","CED22/AX":"Blood tests | INR 50 | INR 300"}]
+ ]
+}

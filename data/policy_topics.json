@@ -113,7 +113,7 @@
     "initial waiting period": [["initial wait", "initial illness", "initial waiting", "first month", "initial exclusion"]],
     "specified diseases and procedures": [["specified disease", "specified diseases", "specified procedure", "specified procedures", "procedure wait"], ["listed procedures"], ["wait", "waiting", "exception", "exclusion"]],
     "notification": [["notice deadline", "admission notification"], ["notified", "notice", "notification"], ["admission", "admissions"]],
-    "reimbursement": [["reimbursement paperwork", "reimbursement documents", "submit bills", "submit documents", "filing deadline"], ["submit", "submitting", "file", "submission", "filing"], ["bills", "documents"]],
+    "reimbursement": [["reimbursement paperwork", "reimbursement documents", "paperwork deadline", "submit bills", "submit documents", "filing deadline"], ["submit", "submitting", "file", "submission", "filing"], ["bills", "documents"]],
     "zone co-payment": [["zone co payment", "zone based co payment"], ["zone"], ["co payment", "surcharge", "additional"]],
     "moratorium": [["moratorium", "contestability"]],
     "fraud": [["fraud", "fraudulent", "false documents", "false claim documents", "forged documents"]],

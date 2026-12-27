@@ -392,3 +392,66 @@ were observed. Comparing the glossary result lists before and after the
 overlap refinement gave identical lists for all 40 question/product pairs.
 This result measures evidence coverage on fictional wordings. It does not
 measure completeness of reasoning or general accuracy on real policies.
+
+## Policy layouts and customer language
+
+The [HDFC ERGO wording](https://customer-portal-assets.hdfcergo.com/documents/PolicyWordings_myOptimaSecure-318158523271.pdf#page=1)
+informed the nested definitions, base benefits, optional covers and exclusions.
+The [CMS sample benefits summary](https://www.cms.gov/files/document/samplecompletedsbctemplateaccessibleformatpdf.pdf#page=2)
+informed the network columns and conditions. Both five-page PDFs and all
+questions are fictional. The sources supplied layout examples only.
+
+Regenerate the fixtures with
+`uv run --no-project --with reportlab==5.2.0 evals/build_wordings.py`.
+Review the sidecars when onboarding a different wording. With
+`wrap_last_column` enabled in column layout, a continuation must start at
+the previous row's final cell position on the same page. A repeated header
+ends the row. Other wrapped columns, scanned pages and merged cells require
+separate review. Section-specific `search_phrases` guide local routing and
+are excluded from excerpts and embedding text.
+
+Use an isolated seeded test database with the original ten PDF vectors
+cached, a working Redis instance and Poppler. The first command below
+can make up to 20 paid Titan calls. Each live suite can incur further charges.
+
+```bash
+POLICY_PDF_DIR="$PWD/evals/wordings" uv run python -m app.rag.pdf_vectors --max-calls 20
+export POLICY_PDF_DIR="$(mktemp -d)"
+ln -s "$PWD"/../files/all_policies/*.pdf "$PWD"/evals/wordings/*.pdf* "$POLICY_PDF_DIR"/
+export POLICY_HNSW=1
+uv run python -m app.rag.pdf_vectors --import-cache
+# Repeat with field and schedule, each in its own seeded test database.
+uv run python -m evals.pdf_independent --layouts
+uv run python -m evals.pdf_independent --layouts --live
+```
+
+Both PDFs initially failed on wrapped conditions. After parsing was fixed,
+the 40-question suite scored 30 offline and 34 with AWS enabled. Local
+phrase routing and topic updates raised these to 40 and 39. The selector
+then received guidance that a stated visit count answers a frequency question.
+The final run passed 40/40 in both modes, including one question per original
+policy. The live run used 27 Comprehend calls, 27 Titan queries and 24
+Converse selections. Sixteen answers or clarifications used the document
+path. Two answers included an additional in-plan citation.
+
+The first fresh set covered the two new plans. On its first use it scored
+19/20 offline and 19/20 with AWS. A rollover question about physiotherapy
+produced an offline abstention and an irrelevant nursing clause on the live
+path. Generic overlap was too weak to retain the service row. A sidecar
+can now name the first column with `row_label_column`. A unique exact
+label gets priority in nonnumeric searches. This bypass is disabled for
+multiple matches and duplicate labels. A second set of 12 new questions
+targets service conditions, contrasting renewal rules and comparisons.
+
+The 20-case rerun passed offline and with AWS (10 Converse selections,
+10 document responses). The new 12-case set passed offline. The first
+AWS-enabled attempt shared the previous suite's guest meter and fell
+back twice without any AWS calls. The runner correctly rejected that run.
+In a fresh isolated database the same 12 cases passed with 10 local
+table answers and two live Comprehend, Titan and Converse paths. Neither
+successful rerun had extra citations or fallbacks.
+
+The score checks source version, exact excerpts, plan scope and required
+evidence in the answer. It cannot establish complete reasoning, performance
+on unreviewed insurer documents or accuracy on real customer traffic.
+The fixtures and questions are now public regression material.

@@ -1,0 +1,84 @@
+{
+  "plan_id": "CED22",
+  "plan_name": "Cedar Choice",
+  "version": "2026.1",
+  "skip_pages": [
+    1
+  ],
+  "ignore_lines": [
+    "Cedar Choice",
+    "Fictional wording for testing only"
+  ],
+  "table_headers": [
+    [
+      "Service",
+      "In network",
+      "Out of network",
+      "Conditions"
+    ]
+  ],
+  "row_label_column": "Service",
+  "wrap_last_column": true,
+  "topics": {
+    "IIIa": "room",
+    "V": "ambulance",
+    "VIII": "claims"
+  },
+  "search_phrases": {
+    "I": [
+      "coverage cycle",
+      "allowances reset"
+    ],
+    "II": [
+      "network list",
+      "network status"
+    ],
+    "IIIa": [
+      "private room",
+      "suite",
+      "room upgrade"
+    ],
+    "IIIb": [
+      "emergency admission",
+      "help desk"
+    ],
+    "IV": [
+      "home nursing",
+      "nurse",
+      "nursing visits"
+    ],
+    "V": [
+      "ambulance",
+      "travel allowance",
+      "travel home"
+    ],
+    "VI": [
+      "knee replacement"
+    ],
+    "VII": [
+      "dental"
+    ],
+    "VIII": [
+      "paperwork",
+      "hospital invoice",
+      "discharge summary"
+    ],
+    "IX": [
+      "grace period",
+      "renewal"
+    ]
+  },
+  "headings": {
+    "Part I - Coverage cycle": "I",
+    "Part II - Network status": "II",
+    "III(a) - Room upgrades": "IIIa",
+    "III(b) - Emergency admission": "IIIb",
+    "IV - Home nursing": "IV",
+    "V - Travel allowance": "V",
+    "VI - Planned surgery": "VI",
+    "VII - Dental care": "VII",
+    "VIII - Claim paperwork": "VIII",
+    "IX - Renewing cover": "IX",
+    "Annex A - Member costs": "AX"
+  }
+}

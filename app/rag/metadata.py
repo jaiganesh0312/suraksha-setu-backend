@@ -16,10 +16,16 @@ class Source(BaseModel):
     plan_name: str = Field(min_length=2, max_length=100)
     version: str = Field(pattern=r"^[\w.-]{1,32}$")
     layout: Literal["columns", "flow", "reading_order"] = "columns"
+    row_label_column: str | None = Field(default=None, min_length=1)
+    wrap_last_column: bool = False
     table_headers: list[list[str]] = Field(default_factory=list)
     aliases: list[str] = Field(default_factory=list)
     headings: dict[str, str] = Field(
         default_factory=dict, description="Exact heading text to public section ID"
+    )
+    search_phrases: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description="Section ID to local search phrases, excluded from evidence",
     )
     topics: dict[str, str] = Field(
         default_factory=dict, description="Section ID to semantic topic"
@@ -27,6 +33,16 @@ class Source(BaseModel):
     related: dict[str, list[str]] = Field(default_factory=dict)
     skip_pages: set[int] = Field(default_factory=set)
     ignore_lines: set[str] = Field(default_factory=set)
+
+    @field_validator("search_phrases")
+    @classmethod
+    def valid_phrases(cls, values):
+        for phrases in values.values():
+            if not phrases or any(
+                not re.search("[a-zA-Z]", p) or len(p) > 100 for p in phrases
+            ):
+                raise ValueError("Expected short, nonempty search phrases")
+        return values
 
     @field_validator("table_headers")
     @classmethod
@@ -92,7 +108,13 @@ def parse(source, path, raw):
                 "\n".join(body),
                 path.name,
                 counts[section],
+                row_label=(
+                    body[0].splitlines()[-1].partition(" | ")[0]
+                    if columns and columns[0] == source.row_label_column
+                    else ""
+                ),
                 topic_override=source.topics.get(section),
+                search_phrases=tuple(source.search_phrases.get(section, ())),
                 links=tuple(source.related.get(source.topics.get(section), ())),
             )
             body.clear()
@@ -103,13 +125,15 @@ def parse(source, path, raw):
         if not section or section.startswith("page-"):
             yield from emit()
             section, heading = f"page-{page}", f"Page {page}"
-        for line in content.splitlines():
-            line = line.strip()
+        last_column = None
+        for raw_line in content.splitlines():
+            line = raw_line.strip()
             if not line or line in source.ignore_lines:
                 continue
             fields = re.split(r"\s{2,}|\s*\|\s*", line.strip("| "))
             if fields in source.table_headers:
                 yield from emit()
+                last_column = None
                 columns = fields
                 continue
             title = line.lstrip("#").strip()
@@ -127,20 +151,34 @@ def parse(source, path, raw):
                 elif line.startswith("#"):
                     number = title
             if columns and not number:
-                if len(fields) != len(columns):
+                if (
+                    source.wrap_last_column
+                    and source.layout == "columns"
+                    and len(fields) == 1
+                    and last_column is not None
+                    and last_column > 0
+                    and len(raw_line) - len(raw_line.lstrip()) == last_column
+                    and "|" not in line
+                    and body
+                ):
+                    body[-1] += " " + line
+                    continue
+                if len(fields) != len(columns) or not all(fields):
                     raise ValueError(f"Review wrapped table cells on page {page}")
-                body.append(" | ".join(columns) + "\n" + " | ".join(fields))
                 yield from emit()
+                last_column = raw_line.rfind(fields[-1]) if "|" not in line else None
+                body.append(" | ".join(columns) + "\n" + " | ".join(fields))
                 continue
             if number:
-                columns = None
                 yield from emit()
+                columns = None
                 section, heading = number, title
             else:
                 body.append(line)
     yield from emit()
     if (
-        source.topics.keys() - counts.keys()
+        source.search_phrases.keys() - counts.keys()
+        or source.topics.keys() - counts.keys()
         or source.related.keys() - set(source.topics.values())
         or any(
             t not in source.topics.values()
