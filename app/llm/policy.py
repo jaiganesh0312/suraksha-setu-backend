@@ -99,8 +99,23 @@ def grounding_error(question, selected):
         if overseas(question) and not any(c.geographic_exclusion for c in scoped):
             return "missing_geographic_exclusion"
         for pattern, topic, error in requirements:
-            if re.search(pattern, question, re.IGNORECASE) and topic not in topics:
-                return error
+            if not re.search(pattern, question, re.IGNORECASE) or topic in topics:
+                continue
+            # A waiting-period question about an increase requires the actual
+            # enhanced-cover provision, not a definition of the sum insured.
+            if (
+                topic == "sum_insured"
+                and re.search(
+                    r"\b(?:increased|enhanced) sum insured\b", question, re.IGNORECASE
+                )
+                and re.search(r"\bwaiting period\b", question, re.IGNORECASE)
+                and any(
+                    c.topic == "wait" and "enhanced sum insured" in c.text.casefold()
+                    for c in scoped
+                )
+            ):
+                continue
+            return error
     return None
 
 

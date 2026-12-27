@@ -1,0 +1,33 @@
+{
+  "ambiguous": [
+    ["VAR03: Can both of them be used together?", {}],
+    ["MDH07: When should I send it in?", {}],
+    ["GBH05: Does this have a time limit?", {}],
+    ["KUT02: How long do I get for the second one?", {}],
+    ["SUP06: Is that the whole amount?", {}],
+    ["PRM10: Are those included in the price?", {}],
+    ["MAT04: Does it restart each year?", {}],
+    ["GRP09: Do I qualify for that?", {}],
+    ["AAR01: Which one takes priority?", {}],
+    ["NAR08: What if I missed it?", {}]
+  ],
+  "conflict": [
+    ["AAR01: Is the grace period the same length as the free look period for returning a new policy?", {"AAR01/8.2":"15 days","AAR01/8.3":"30 days"}],
+    ["GBH05: Separate the initial waiting period from any specified disease waiting period. Does the latter exist?", {"GBH05/4.1":"90 days","GBH05/4.3":"No specific disease"}],
+    ["GRP09: If the standard co-payment is nil, could the zone co-payment still apply to a move between zones?", {"GRP09/6.1":"nil","GRP09/6.4":"additional"}],
+    ["KUT02: Contrast the notification clock for emergency admission with the reimbursement paperwork deadline after discharge.", {"KUT02/7.1":"24 hours","KUT02/7.3":"30 days"}],
+    ["MAT04: How does the free look cancellation window differ from the grace period to pay a premium?", {"MAT04/8.3":"15 days","MAT04/8.2":"15 days"}],
+    ["MDH07: Explain the difference between an initial waiting period and a pre-existing disease waiting period for an increased sum insured.", {"MDH07/4.1":"15 days","MDH07/4.2":"3 months"}],
+    ["NAR08: Are the windows for pre-hospitalisation and post-hospitalisation expenses symmetrical?", {"NAR08/3.2":"45 days","NAR08/3.3":"90 days"}],
+    ["PRM10: Distinguish how quickly a provider must be notified of emergency admission from when to submit documents for reimbursement.", {"PRM10/7.1":"48 hours","PRM10/7.3":"60 days"}],
+    ["SUP06: Does a hernia caused by accident follow the ordinary initial wait and the listed procedures waiting period?", {"SUP06/4.1":"day one","SUP06/4.3":"unless caused by an Accident"}],
+    ["VAR03: How does the notice deadline for emergency admission differ from the deadline to submit bills for reimbursement?", {"VAR03/7.1":"48 hours","VAR03/7.3":"45 days"}]
+  ],
+  "comparison": [
+    ["Compare the grace periods after the premium due date in AAR01 and KUT02, including monthly instalments.", {"AAR01/8.2":"15 days","KUT02/8.2":"30 days"}],
+    ["Compare the initial waiting periods for illness in GBH05 and MDH07.", {"GBH05/4.1":"90 days","MDH07/4.1":"15 days"}],
+    ["Compare the emergency admission notification time limits for MAT04 and VAR03.", {"MAT04/7.1":"24 hours","VAR03/7.1":"48 hours"}],
+    ["Compare GRP09 and SUP06 on the pre-hospitalisation expenses window.", {"GRP09/3.2":"30 days","SUP06/3.2":"60 days"}],
+    ["Compare the emergency road ambulance caps under NAR08, PRM10 and GBH05.", {"NAR08/3.4":"2,500","PRM10/3.4":"10,000","GBH05/3.2":"5,000"}]
+  ]
+}

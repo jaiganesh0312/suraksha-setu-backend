@@ -25,7 +25,7 @@ from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
-from app.rag import documents, embed, pdf_vectors
+from app.rag import document_rules, documents, embed, pdf_vectors
 from app.rag.chunk import METADATA, POLICIES, load_chunks, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import Evidence, search_scopes
@@ -1049,12 +1049,24 @@ def document_answer(text, matches, backend):
         ):
             query, indices = documents.scoped_indices(matches)
         masked = public.mask_local(query)
+        if document_rules.unresolved(masked, indices):
+            return ChatResponse(
+                status="clarification",
+                path="documents",
+                answer="Which benefit, limit or policy condition do you mean?",
+            )
         with (
             backend.trace.stage("retrieval")
             if isinstance(backend, ChatService)
             else nullcontext()
         ):
             groups = pdf_vectors.retrieve_documents(masked, indices, backend)
+            completed = [
+                document_rules.complete(masked, index, hits)
+                for index, hits in zip(indices, groups, strict=True)
+            ]
+        groups = [hits for hits, _ in completed]
+        requirements = [rules for _, rules in completed]
         if getattr(backend.trace, "pdf_fallback", False) is True:
             path_label = "fallback"
         if (
@@ -1064,7 +1076,7 @@ def document_answer(text, matches, backend):
             and groups[0]
             and " | " not in groups[0][0].text
         ):
-            hits = groups[0][:5]
+            hits = groups[0][: max(5, len(requirements[0]))]
             linked = {topic for hit in hits for topic in hit.links}
             support = tuple(
                 c
@@ -1082,6 +1094,11 @@ def document_answer(text, matches, backend):
                         question,
                         {scope: Evidence(tuple(hits), support)},
                     )
+                extra = [
+                    c
+                    for c in requirements[0]
+                    if selected.outcome == "answered" and c not in selected.evidence
+                ]
                 return ChatResponse(
                     status="abstained"
                     if selected.abstained
@@ -1089,15 +1106,16 @@ def document_answer(text, matches, backend):
                     if selected.outcome == "clarification"
                     else "answered",
                     path="generation",
-                    answer=selected.text,
-                    citations=[citation(c) for c in selected.evidence],
+                    answer=selected.text
+                    + "".join(f"\n{c.citation} — {c.heading}: {c.text}" for c in extra),
+                    citations=[citation(c) for c in (*selected.evidence, *extra)],
                 )
             except (ModelError, OSError, ValueError) as exc:
                 logging.getLogger(__name__).warning(
                     "Selection fallback (%s)", type(exc).__name__
                 )
                 path_label = "fallback"
-        for hits, index in zip(groups, indices, strict=True):
+        for hits, index, rules in zip(groups, indices, requirements, strict=True):
             if not hits:
                 return ChatResponse(
                     status="abstained",
@@ -1106,18 +1124,12 @@ def document_answer(text, matches, backend):
                 )
             primary.append(hits[0])
             evidence.append(hits[0])
-            if hits[0].links:
-                evidence.extend(c for c in index.chunks if c.topic in hits[0].links)
-            # Pair a schedule summary with its operative clause and exceptions.
-            if hits[0].text.startswith("Item |"):
-                label = hits[0].text.splitlines()[-1].split(" | ")[0]
-                for candidate in hits[1:]:
-                    if (
-                        documents.terms(candidate.heading) & documents.terms(label)
-                        and " means " not in candidate.text
-                    ):
-                        evidence.append(candidate)
-                        break
+            evidence.extend(rules)
+            linked = {topic for hit in [hits[0], *rules] for topic in hit.links}
+            evidence.extend(
+                c for c in index.chunks if c.topic in linked and c.applicable(masked)
+            )
+        evidence = list(dict.fromkeys(evidence))
     except documents.AmbiguousDocument:
         return ChatResponse(
             status="clarification",

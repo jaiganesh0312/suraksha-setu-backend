@@ -17,8 +17,8 @@ from app.rag import documents
 CASES = Path(__file__).with_suffix(".json")
 
 
-def load():
-    cases = json.loads(CASES.read_text())
+def load(case_path=CASES):
+    cases = json.loads(case_path.read_text())
     sources = {}
     for path in documents.catalog().values():
         for c in documents.index(path).chunks:
@@ -59,8 +59,8 @@ def score(result, expected, sources):
     return "pass" if found == set(expected) else "incomplete"
 
 
-def run(live):
-    cases, sources = load()
+def run(live, path=CASES):
+    cases, sources = load(path)
     enabled = str(live).lower()
     totals = Counter()
     with (
@@ -115,4 +115,12 @@ def run(live):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true")
-    run(parser.parse_args().live)
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument(
+        "--fresh", action="store_const", dest="suite", const="pdf_fresh.json"
+    )
+    suite.add_argument(
+        "--holdout", action="store_const", dest="suite", const="pdf_holdout.json"
+    )
+    args = parser.parse_args()
+    run(args.live, CASES.with_name(args.suite) if args.suite else CASES)

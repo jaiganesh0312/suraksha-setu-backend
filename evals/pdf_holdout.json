@@ -1,0 +1,18 @@
+{
+  "ambiguous": [
+    ["KUT02: Could I still use the other one?", {}],
+    ["MDH07: How many days are allowed for this?", {}],
+    ["VAR03: Is it compulsory?", {}]
+  ],
+  "conflict": [
+    ["MAT04: Please separate the emergency admission notification requirement from when to submit documents for repayment.", {"MAT04/7.1":"24 hours","MAT04/7.3":"30 days"}],
+    ["SUP06: Give the permitted days on either side of a hospital stay for pre-hospitalisation and post-hospitalisation costs.", {"SUP06/3.2":"60 days","SUP06/3.3":"90 days"}],
+    ["AAR01: Could the moratorium override forfeiture for fraudulent documents? Quote both protections and exceptions.", {"AAR01/8.7":"established fraud","AAR01/9.3":"must be repaid"}],
+    ["GBH05: Compare the initial waiting period for new illness to the wait for pre-existing illness.", {"GBH05/4.1":"90 days","GBH05/4.2":"48 months"}]
+  ],
+  "comparison": [
+    ["Compare the road ambulance benefit for GBH05 and GRP09 in an emergency.", {"GBH05/3.2":"5,000","GRP09/3.4":"2,000"}],
+    ["Compare the applicable co-payment rates and age cutoffs for NAR08 and VAR03.", {"NAR08/6.1":"46 years","VAR03/6.1":"60 years"}],
+    ["Compare the free look periods under PRM10 and MAT04 for a newly received policy.", {"PRM10/8.3":"30 days","MAT04/8.3":"15 days"}]
+  ]
+}

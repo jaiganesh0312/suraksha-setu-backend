@@ -92,6 +92,14 @@
     "what is the room rent limit?": "room"
   },
   "concepts": {
+    "initial waiting period": [["initial wait", "initial illness", "initial waiting", "first month", "initial exclusion"]],
+    "specified diseases and procedures": [["specified disease", "specified diseases", "specified procedure", "specified procedures", "listed procedures", "procedure wait"]],
+    "notification": [["notified", "notice deadline", "notice period"], ["emergency", "urgent"], ["planned", "scheduled"], ["admission", "admissions"]],
+    "reimbursement": [["reimbursement paperwork", "submit bills", "submit documents", "filing deadline"], ["submit", "file", "submission", "filing"], ["bills", "documents"]],
+    "zone co-payment": [["zone co payment", "zone based co payment"], ["zone"], ["co payment", "surcharge", "additional"]],
+    "moratorium": [["moratorium", "contestability"]],
+    "fraud": [["fraud", "fraudulent", "false documents", "forged documents"]],
+
     "co-payment": [
       ["co payment", "copay", "patient share", "my share", "out of pocket"],
       ["percentage", "percent", "fraction", "portion", "share"], ["bill", "claim", "expenses", "cost"], ["pay", "bear", "myself", "mine", "owe"]

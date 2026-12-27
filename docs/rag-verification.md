@@ -179,3 +179,53 @@ Offline, ambiguous cases 3, 5, 6 and 9 received answers. Conflict cases
 Prioritize clarification for missing context and evidence retrieval for
 each part of a question. Keep this set as a regression benchmark once used
 for fixes and reserve fresh cases for the next independent measurement.
+
+### Clarification, exception and schedule follow-up
+
+The PDF path now asks for a missing subject before hosted retrieval. It
+uses document headings, vocabulary and enumerated exceptions to retrieve
+multiple requested clauses independently. Exact table constraints remain
+local. Schedule rows can link to operative clauses outside the candidate
+shortlist. When generation succeeds, the application includes requested
+source clauses that the model omitted. Abstentions remain abstentions.
+
+Run `uv run python -m evals.pdf_independent` for the original 25 cases.
+Use `--fresh` or `--holdout` to select the two subsequent sets. Add
+`--live` for paid AWS evaluation. Both new sets span all ten products.
+Each was written and frozen before its own first run, with the same
+source and excerpt checks as the original evaluation.
+
+| First run | Offline | AWS enabled |
+| --- | ---: | ---: |
+| Fresh ambiguity | 7/10 | 8/10 |
+| Fresh competing clauses | 9/10 | 9/10 |
+| Fresh comparisons | 4/5 | 4/5 |
+| Fresh total | 20/25 | 21/25 |
+| Subsequent holdout ambiguity | 3/3 | 3/3 |
+| Subsequent holdout competing clauses | 4/4 | 4/4 |
+| Subsequent holdout comparisons | 2/3 | 2/3 |
+| Subsequent holdout total | 9/10 | 9/10 |
+
+The fresh run exposed vague references resolved by ordinary verbs, an
+offline omission of reimbursement paperwork, rejection of an enhanced
+sum-insured waiting provision and a public comparison misclassified as
+a private payment question. The subsequent holdout found a different
+failure. A question about co-payment rates and age cutoffs retrieved
+unrelated procedure and premium tables. The last change promotes the
+named benefit when those tables lack the requested heading and there is
+no numeric constraint.
+
+First-run scores are retained because the misses guided changes. All three
+sets are now regressions. These synthetic probes measure evidence inclusion
+and safe ambiguity handling. They cannot establish that every cited clause
+is necessary or that the answer correctly resolves every legal interaction.
+The service may render answers locally in live mode. The first fresh run
+made 18 Comprehend, 18 Titan and 13 Converse calls. The first subsequent
+holdout made four Comprehend, four Titan and three Converse calls.
+
+Final regression verification passed 60/60 offline and 60/60 with AWS
+enabled across the three sets. The final AWS-enabled replay used 30
+Comprehend calls, 30 Titan calls and 22 Converse calls. The remaining
+requests used local paths. The full suite passed 434 tests with temporary
+PostgreSQL, pgvector HNSW and Redis. The two first-run evaluations above
+remain the independent measurements for their respective revisions.

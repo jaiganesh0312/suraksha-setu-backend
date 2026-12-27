@@ -345,6 +345,18 @@ _PUBLIC_TERMS = re.compile(
 
 def public_terms(text):
     q = normalized(text)
+    if q.startswith("compare ") and "grace period" in q:
+        from app.rag import documents
+
+        # Match only catalog products and public terms. Remaining account
+        # language must still go through the private payment checks.
+        matches = documents.identify(q)
+        if len(matches) >= 2 and re.fullmatch(
+            r"compare (?:the )?grace periods?(?: after the premium due date)? "
+            r"(?:in|for|under) (?:and|vs|versus)(?: *,? including monthly instalments?)?",
+            " ".join(matches[0][1].split()),
+        ):
+            return True
     q = re.sub(rf"\b{product_pattern()}\b(?: plan)?", "the plan", q)
     q = re.sub(
         r"^(?:i want to buy |i'm interested in |i am interested in )?the plan[.,:!?] +",
