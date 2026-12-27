@@ -28,7 +28,7 @@ Use “Which plan…” for Setu comparisons. PDF products are reference materia
 They do not change eligibility, checkout, member policies or claims.
 
 Each worker builds a lexical index on first use and reloads changed files by modification time.
-The PDF path uses no hosted inference or embeddings. Answers show source clauses and
+By default PDF retrieval uses no hosted inference or embeddings. Answers show source clauses and
 table rows, including all available sum insured columns. A saved conversation can reuse
 recent public citation metadata for follow-ups. Private turns stop that lookup.
 
@@ -36,6 +36,28 @@ Run `uv run python -m evals.pdf_recall` to evaluate the supplied JSONL separatel
 A section hit requires the requested product and a matching section, subsection or named
 annexure within five results. Comparison scoring checks inclusion of reference values.
 These checks do not establish answer accuracy or generalization to other layouts.
+
+### Optional PDF vector reranking
+
+Run `uv run python -m app.rag.pdf_vectors` for a cache-only inventory.
+This reads the PDF prose, excludes structured table rows and reports missing
+embeddings. No evaluation file is used. The supplied ten files have 1,192
+distinct prose inputs.
+
+For a budgeted Bedrock run, append `--max-calls N` with an approved ceiling.
+If the missing count exceeds N the command stops before making any calls.
+Completed vectors are cached individually so interrupted runs can resume.
+Once all vectors are cached, run `uv run python -m app.rag.pdf_vectors --import-cache`
+against the configured pgvector database. This replaces only the supplied product
+versions in a single transaction. Re-run the inventory and import when wording changes.
+
+Set `CHAT_PDF_VECTORS=true` with `CHAT_ENABLED=true` and `LLM_ENABLED=true`
+to enable reranking. For a single named PDF with multiple prose matches, the backend
+checks candidate hashes, reserves the existing chat allowance, redacts the query
+and requests one Titan embedding. Reciprocal rank fusion can reorder only current
+lexical candidates from that document. This cannot recover a clause missed by lexical
+search. Comparisons, table-first lookups and empty results stay offline.
+Incomplete indexes and unavailable services preserve the lexical ordering.
 
 ## Local mock login and customer records
 

@@ -21,7 +21,7 @@ from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
 from app.llm.public_rules import public_rule
 from app.llm.router import ModelError, Router
-from app.rag import documents, embed
+from app.rag import documents, embed, pdf_vectors
 from app.rag.chunk import load_chunks
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
 from app.rag.hybrid import search_scopes
@@ -40,6 +40,7 @@ class ChatSettings(BaseSettings):
         env_file=".env", env_prefix="CHAT_", extra="ignore"
     )
     enabled: bool = False
+    pdf_vectors: bool = False
     intent_model_enabled: bool = False
     intent_model_all_requests: bool = False
     member_ai_turns: int = Field(default=20, ge=0)
@@ -194,6 +195,7 @@ class ChatService:
 
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
+        self.pdf_vectors = self.enabled and settings.pdf_vectors
         self.intent_model = (
             self.router if self.enabled and settings.intent_model_enabled else None
         )
@@ -935,7 +937,10 @@ def document_answer(text, matches, backend):
     primary = []
     try:
         for path, query in matches:
-            hits = documents.search(path, public.mask_local(query))
+            masked = public.mask_local(query)
+            hits = documents.search(path, masked)
+            if len(matches) == 1 and getattr(backend, "pdf_vectors", False) is True:
+                hits = pdf_vectors.rerank(masked, hits, backend)
             if not hits:
                 return ChatResponse(
                     status="abstained",
