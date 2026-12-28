@@ -184,18 +184,20 @@ def grounding_error(question, selected):
     return None
 
 
-def validate_response(raw, usage, question, sources, groups):
-    def reject(rule):
-        return abstain("validator_rejected", rule, usage)
-
+def unwrap_json(raw):
     # Accept a single complete Markdown wrapper, never arbitrary surrounding prose.
     fence = re.fullmatch(
         r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```", raw.strip(), re.IGNORECASE | re.DOTALL
     )
-    if fence:
-        raw = fence[1]
+    return fence[1] if fence else raw
+
+
+def validate_response(raw, usage, question, sources, groups):
+    def reject(rule):
+        return abstain("validator_rejected", rule, usage)
+
     try:
-        result = Selection.model_validate_json(raw)
+        result = Selection.model_validate_json(unwrap_json(raw))
     except ValidationError as error:
         return reject(
             "invalid_json"
@@ -355,9 +357,18 @@ def answer_from_evidence(
             ],
         }
     )
+    system = SYSTEM
+    if any(group.recovered for group in groups.values()):
+        system += """
+These candidates have weak retrieval scores. Check the actual subject carefully.
+A clause about a different item cannot establish an exclusion by analogy.
+For a request about a specific product or service, the wording must name it
+or an unambiguous synonym. If only a broad category or related situation is
+mentioned, return {"status":"abstained","citation_ids":[]}.
+For a question about a policy concept, allow ordinary-language paraphrases."""
     try:
         raw, usage = router.generate(
-            SYSTEM, prompt, task="comparison" if len(groups) > 1 else "policy"
+            system, prompt, task="comparison" if len(groups) > 1 else "policy"
         )
     except IncompleteResponse as error:
         return abstain(

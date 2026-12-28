@@ -77,6 +77,7 @@ def fuse(*rankings):
 class Evidence:
     ranked: tuple[PolicyChunk, ...]
     supporting: tuple[PolicyChunk, ...]
+    recovered: bool = False
 
 
 def support(question, primary, candidates):
@@ -217,6 +218,7 @@ def search_scopes(
     corpora=None,
     lexical=None,
     threshold=MIN_COSINE,
+    reserve=None,
 ):
     """Search only the plan versions resolved and checked by the caller."""
     if not 1 <= limit <= 100:
@@ -239,4 +241,10 @@ def search_scopes(
             corpus=corpora[scope] if corpora else None,
             threshold=threshold,
         )
+        if reserve is not None and not groups[scope].ranked and corpora:
+            # combine has checked the snapshot and scope. Use canonical metadata.
+            known = {c: c for c in corpora[scope]}
+            reserve[scope] = tuple(
+                known[c] for c, _ in hits[:20] if known[c].applicable(question)
+            )
     return groups

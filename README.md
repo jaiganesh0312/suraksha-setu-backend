@@ -695,3 +695,16 @@ go through hosted evidence selection. Direct retrieval keeps
 If the selector fails, local retrieval rebuilds the answer from local matches.
 For questions about coverage, a matching operative clause can move ahead of a
 glossary definition after reranking. Definition questions retain the model order.
+
+### Empty retrieval recovery
+
+With PDF vectors and hosted document selection enabled, an empty single-policy
+prose search can request one extra selection from the configured model
+(task `recovery`). The model receives the redacted query and short previews of
+up to 20 applicable dense matches after source and version verification.
+It can choose up to three existing IDs. The normal answer selector checks
+the full clauses, with stricter instructions about inferred exclusions.
+Direct answers, numeric and table lookups, and comparisons do not use this step.
+
+See the [recovery evaluation](evals/recovery.md) for the 120-question comparison.
+Run `uv run python -m evals.recovery` to verify saved results offline.

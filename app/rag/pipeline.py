@@ -8,7 +8,7 @@ from psycopg_pool import PoolTimeout, TooManyRequests
 from app.db import policies
 from app.llm.router import ModelError
 
-from . import document_rules, embed, rerank
+from . import document_rules, embed, recovery, rerank
 from .hybrid import Evidence, combine, search_scopes
 from .settings import settings
 
@@ -80,6 +80,8 @@ def hybrid(
         raise ValueError("Empty redacted query")
     result = backend.embed_query(redacted)
     embed.validate(result)
+    router = getattr(backend, "router", None)
+    reserve = {} if for_selection and len(sources) == 1 and router is not None else None
     with policies.connect() as conn:
         if conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE:
             conn.execute("SET TRANSACTION READ ONLY")
@@ -91,10 +93,17 @@ def hybrid(
             limit=rerank.window(backend, corpora, limit),
             corpora=corpora,
             lexical=lexical,
+            reserve=reserve,
             threshold=settings.selection_min_cosine
             if for_selection
             else settings.min_cosine,
         )
+    if reserve:
+        for scope, candidates in reserve.items():
+            groups[scope] = recovery.recover(
+                router, redacted, scope, candidates, corpora[scope], limit
+            )
+        return groups
     return rerank.rerank(backend, redacted, groups, corpora, limit)
 
 
@@ -146,7 +155,7 @@ def complete(question, sources, groups):
             for c in index.chunks
             if c.topic in linked and c not in hits and c.applicable(question)
         )
-        prepared[scope] = Evidence(hits, support)
+        prepared[scope] = Evidence(hits, support, recovered=group.recovered)
         required.extend(rules)
     return prepared, tuple(dict.fromkeys(required))
 
