@@ -339,9 +339,12 @@ def search(data, query, ids, tables, compare, region):
         candidates = [
             data.children[i] for i in sorted(scores, key=scores.get, reverse=True)[:40]
         ]
+        return candidates, exact
+
+    def order(candidates):
         for delay in (5, 15, 30, 0):
             try:
-                return ranked_children(rerank.order(region, query, candidates), exact)
+                return rerank.order(region, query, candidates)
             except ServiceUnavailable as exc:
                 if not exc.throttled or not delay:
                     raise
@@ -349,7 +352,19 @@ def search(data, query, ids, tables, compare, region):
 
     plans = list(ids or data.catalog)
     groups = POOL.map(scope, [[p] for p in plans] if compare else [plans])
-    return [child for group in groups for child in group]
+    pools = list(groups)
+    # Bound a single rerank request and reserve an equal share for every plan.
+    width = min(40, 100 // len(pools))
+    ranked = order([c for candidates, _ in pools for c in candidates[:width]])
+    if not compare:
+        return ranked_children(ranked, pools[0][1])
+    return [
+        child
+        for plan, (_, exact) in zip(plans, pools, strict=True)
+        for child in ranked_children(
+            [c for c in ranked if c.chunk.plan_id == plan], exact
+        )
+    ]
 
 
 if __name__ == "__main__":

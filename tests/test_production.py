@@ -362,3 +362,63 @@ def test_cell_score_requires_correct_column_zone_and_identifier():
     assert not list(evidence_values(table, "Zone B age 20 INR 100?"))
     directory = "Code | City | Speciality\nX-90 | East | Eye\nX-901 | West | ENT"
     assert list(evidence_values(directory, "X-90, details")) == ["East; Eye"]
+
+
+@pytest.mark.parametrize(
+    "direction,winner",
+    [("highest", "Premier"), ("best", "Premier"), ("lowest", "Essential")],
+)
+def test_rank_scope(monkeypatch, direction, winner):
+    from app.agents import ranking
+
+    plans = {"A": ("Essential", "1"), "B": ("Premier", "1"), "C": ("Group", "1")}
+    quotes = [
+        "INR 1,500 per Hospitalisation",
+        "INR 10,000 per Hospitalisation",
+        "INR 10,000 per claim",
+    ]
+    clauses = [
+        PolicyChunk(
+            code,
+            name,
+            version,
+            "3.4",
+            "Road Ambulance",
+            f"Up to {quote}.",
+            "source",
+            page_number=3,
+        )
+        for (code, (name, version)), quote in zip(plans.items(), quotes, strict=True)
+    ]
+    args = {"ranking": direction, "topic": "ambulance coverage", "plan_ids": []}
+    calls = [{"name": "compare_plans", "input": args}]
+    converse.validate(calls, None, plans)
+    monkeypatch.setattr(converse, "plan", lambda *a: (calls, None))
+    monkeypatch.setattr(
+        production,
+        "corpus",
+        lambda: SimpleNamespace(catalog=plans, exact_rows=lambda *a: []),
+    )
+    hits = [SimpleNamespace(chunk=c) for c in clauses]
+    search = Mock(return_value=hits)
+    monkeypatch.setattr(production, "search", search)
+    monkeypatch.setattr(ranking, "extract", lambda *a: quotes)
+    backend = Mock(redact=lambda text: text)
+    output = []
+    question = chat.Question(
+        message=f"Which policy plans offers the {direction} ambulance coverage?"
+    )
+    result, _ = converse.respond(question, [], None, backend, output.append)
+    assert search.call_args.args[2:5] == ([], True, True)
+    assert result.answer == "".join(output)
+    assert result.citations[0].plan_name == winner
+    assert len(result.citations) == 3
+    assert ("Group" in result.answer.splitlines()[0]) == (direction != "lowest")
+    assert "per claim" in result.answer
+    hits.pop()
+    assert (
+        converse.respond(question, [], None, backend, output.append)[0].status
+        == "abstained"
+    )
+    for invalid in (quotes[:-1], [*quotes[:2], "INR 20,000 per claim"]):
+        assert ranking.render(clauses, invalid, direction, converse.label) == ("", [])
