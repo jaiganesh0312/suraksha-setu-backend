@@ -19,6 +19,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.agents import escalation, execution, routing
 from app.api import auth, chat_runtime, payment_chat, plan_advice
 from app.db import chat as history
+from app.db.plan_scope import restrict_plans
 from app.llm import followup, synthesis
 from app.llm.bedrock import configured_router
 from app.llm.policy import ComparisonRow, answer_from_evidence
@@ -27,8 +28,9 @@ from app.llm.router import ModelError, Router
 from app.rag import document_rules, documents, embed, local, pipeline
 from app.rag.chunk import load_chunks, metadata, policy_scope, product_pattern
 from app.rag.claim_questions import claim_scenario, claim_treatment_region
-from app.rag.local import preexisting_question
+from app.rag.local import benefit_sections, preexisting_question
 from app.rag.resolver import CATALOG_QUESTION, ClarificationRequired, resolve_plans
+from app.rag.settings import settings as retrieval
 from app.safety import public
 
 router = APIRouter()
@@ -65,6 +67,11 @@ class Question(BaseModel):
     @field_validator("plan_context")
     @classmethod
     def known_plan(cls, value):
+        if retrieval.documents_only:
+            with policy_scope(documents_only=True):
+                if value is not None and value not in documents.labels():
+                    raise ValueError("Unknown public plan")
+                return value
         if (
             value is not None
             and value not in catalog()
@@ -307,12 +314,15 @@ async def chat(
 
     def run():
         request.state.trace.duration("queue", start)
-        return handle_chat(body, request, credentials, response, backend)
+        with policy_scope(documents_only=retrieval.documents_only):
+            if retrieval.documents_only:
+                with documents.catalog_snapshot() as paths, restrict_plans(paths):
+                    return handle_chat(body, request, credentials, response, backend)
+            return handle_chat(body, request, credentials, response, backend)
 
     return await anyio.to_thread.run_sync(run, limiter=request.app.state.chat_limiter)
 
 
-@policy_scope()
 def handle_chat(body, request, credentials, response, backend):
     text = body.routing_text()
     if not text:
@@ -333,6 +343,17 @@ def handle_chat(body, request, credentials, response, backend):
             ):
                 raise HTTPException(404, "Saved chat was not found.")
 
+    if retrieval.documents_only:
+        if re.search(r"\bsetu[ _-]+(?:basic|family|senior)\b", text, re.IGNORECASE):
+            return guard(text) or ChatResponse(
+                status="clarification", answer="Please choose a current plan."
+            )
+        # Do not resolve a follow-up across a retired product.
+        for pos in range(len(turns) - 1, -1, -1):
+            refs = turns[pos].get("result", {}).get("citations", [])
+            if any(ref["plan_id"] not in documents.catalog() for ref in refs):
+                turns = turns[pos + 1 :]
+                break
     if turns and not body.plan_context and not guard(text):
         with request.state.trace.stage("rewrite"):
             text = resume_public(text, turns, backend)
@@ -361,6 +382,11 @@ def handle_chat(body, request, credentials, response, backend):
             flags=re.IGNORECASE,
         )
         pdf_matches = documents.identify(text)
+    if not pdf_matches and (
+        benefit_sections(text)
+        or (retrieval.documents_only and suggested_sections(text, {}))
+    ):
+        pdf_matches = [(path, text) for path in documents.catalog().values()]
     trace = request.state.trace
     classifier = getattr(backend, "intent_model", None)
     with trace.stage("routing"):
@@ -586,6 +612,15 @@ def branch(intent, text, owner, backend):
         )
     if intent not in {"policy", "compare_plans"}:
         return ChatResponse(status="refused", answer="I can’t handle that request.")
+    if retrieval.documents_only:
+        matches = documents.identify(text)
+        if not matches and (benefit_sections(text) or suggested_sections(text, {})):
+            matches = [(path, text) for path in documents.catalog().values()]
+        if matches:
+            return document_answer(text, matches, backend)
+        return guard(text) or ChatResponse(
+            status="clarification", answer="Which current plan would you like to check?"
+        )
     return policy_answer(text, backend, compare_all=intent == "compare_plans")
 
 
@@ -667,7 +702,11 @@ def suggested_section(text, plans):
     # Strip only the plan filter or a trailing plan qualifier for topic matching.
     # Resolve the scope separately using the entire masked question.
     q = text.casefold().replace("’", "'").rstrip("?.! ")
-    plan = "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
+    plan = (
+        "(?:" + "|".join(re.escape(name.casefold()) for name in plans) + ")"
+        if plans
+        else r"(?!)"
+    )
     q = re.sub(rf"^{plan}:\s*", "", q)
     q = re.sub(rf" (?:for|in|of|under|on) (?:the )?{plan}(?: plan| policy)?$", "", q)
     if re.fullmatch(r"(?:what is|what's) (?:the )?sum assured", q):
@@ -1186,6 +1225,10 @@ def document_answer(text, matches, backend, *, expected=None):
             return ChatResponse(
                 status="clarification", answer="Please ask about one verified policy."
             )
+        if (topic := benefit_sections(query)) and (
+            result := shared_terms(indices, topic)
+        ):
+            return result
         return answer_indices(text, public.mask_local(query), indices, backend)
     except documents.AmbiguousDocument:
         return ChatResponse(
@@ -1197,3 +1240,41 @@ def document_answer(text, matches, backend, *, expected=None):
             "Document retrieval unavailable (%s)", type(exc).__name__
         )
         raise unavailable() from None
+
+
+def shared_terms(indices, topic):
+    """Group identical published terms, keeping a citation for each product."""
+    groups = {}
+    refs = []
+    cataract = topic == "Specified Diseases and Procedures"
+    for index in indices:
+        clauses = [c for c in index.chunks if c.heading == topic]
+        if len(clauses) != 1:
+            return None
+        clause = clauses[0]
+        body = clause.text
+        if cataract:
+            match = re.match(
+                r"The following are not payable until (\d+) months of continuous coverage, "
+                r"unless caused by an Accident: Cataract;",
+                body,
+            )
+            if match:
+                body = f"{match[1]} months of continuous coverage, unless caused by an accident."
+            elif body != "No specific disease waiting period applies.":
+                return None
+        groups.setdefault(body, []).append(clause.plan_name)
+        refs.append(citation(clause))
+    if not refs:
+        return None
+    lines = [
+        "Cataract surgery waiting periods"
+        if cataract
+        else "Refunds during the free-look period"
+    ]
+    lines.extend(f"{', '.join(names)}\n{body}" for body, names in groups.items())
+    if cataract:
+        lines.append("Other coverage conditions and waiting periods may still apply.")
+    return ChatResponse(
+        status="answered", path="rule", answer="\n\n".join(lines), citations=refs
+    )

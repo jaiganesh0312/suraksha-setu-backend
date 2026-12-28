@@ -16,7 +16,7 @@ from app.api import payment_chat
 from app.llm.router import ModelError, Router, Usage
 from app.rag.chunk import metadata, product_pattern
 from app.rag.claim_questions import claim_scenario
-from app.rag.local import preexisting_question
+from app.rag.local import benefit_sections, preexisting_question
 from app.safety import public
 
 Intent = Literal[
@@ -267,6 +267,7 @@ def classify_part(q: str) -> Intent | None:
     if (
         POLICY.search(q)
         or preexisting_question(q)
+        or benefit_sections(q)
         or claim_scenario(q)
         or re.search(
             r"\b(?:policy wording|notify|admission|file a claim|reject a claim|admissible claim|buy a plan)\b",
@@ -383,6 +384,7 @@ def needs_model(text: str) -> bool:
         or account_read(q)
         or claim_scenario(q)
         or preexisting_question(q)
+        or benefit_sections(q)
     ):
         return False
     if BOUNDARY.search(q):
@@ -502,6 +504,7 @@ def route(
             if (
                 len(intents) > 1
                 or account_read(text)
+                or benefit_sections(text)
                 or "ticket" in q
                 or "unsupported" in intents
                 or "owned_coverage" in intents

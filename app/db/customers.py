@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from app.db.payments import seed_payments
+from app.db.plan_scope import plan_ids
 from app.db.policies import connect
 
 DATA = Path(__file__).resolve().parents[2] / "data"
@@ -133,9 +134,9 @@ def policies_for(conn, owner):
             SELECT p.id, p.plan_id, s.name AS plan_name, s.si AS sum_insured,
                    p.start_date, p.end_date, p.premium, p.status, p.frequency, p.wording_version
             FROM policies p JOIN plans s ON s.id=p.plan_id
-            WHERE p.customer_id=%s ORDER BY p.start_date DESC, p.id
+            WHERE p.customer_id=%s AND (%s::text[] IS NULL OR p.plan_id=ANY(%s)) ORDER BY p.start_date DESC, p.id
         """,
-            (owner,),
+            (owner, plan_ids(), plan_ids()),
         ).fetchall()
 
 
@@ -146,9 +147,10 @@ def claims_for(conn, owner, claim_id=None):
             SELECT c.id, c.policy_id, c.admitted_on, c.billed, c.approved, c.status, c.note
             FROM claims c JOIN policies p ON p.id=c.policy_id
             WHERE p.customer_id=%s AND (%s::text IS NULL OR c.id=%s)
+            AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
             ORDER BY c.admitted_on DESC, c.id
         """,
-            (owner, claim_id, claim_id),
+            (owner, claim_id, claim_id, plan_ids(), plan_ids()),
         ).fetchall()
 
 

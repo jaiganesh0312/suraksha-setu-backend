@@ -17,6 +17,7 @@ from app.api.auth import DB, AuthSettings, Owner, demo_only
 from app.api.reconciliation import OPEN, RECENT, Customer, key_hash, probe, reconcile
 from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
+from app.db.plan_scope import plan_ids
 from app.rag import documents
 
 router = APIRouter()
@@ -59,7 +60,8 @@ def catalog(conn: DB):
     for plan_id, name, si, base, rules in conn.execute(
         "SELECT id,name,si,base,rules FROM plans "
         "WHERE COALESCE((rules->>'hidden')::boolean, false) = false "
-        "ORDER BY base,id"
+        "AND (%s::text[] IS NULL OR id=ANY(%s)) ORDER BY base,id",
+        (plan_ids(), plan_ids()),
     ).fetchall():
         prices = {
             age: {
@@ -96,8 +98,9 @@ def overlapping_plans(conn, customer, day):
         row[0]
         for row in conn.execute(
             """SELECT plan_id FROM policies WHERE customer_id=%s
-            AND status='active' AND start_date<=%s::date+364 AND end_date>=%s""",
-            (customer, day, day),
+            AND status='active' AND start_date<=%s::date+364 AND end_date>=%s
+            AND (%s::text[] IS NULL OR plan_id=ANY(%s))""",
+            (customer, day, day, plan_ids(), plan_ids()),
         ).fetchall()
     }
 

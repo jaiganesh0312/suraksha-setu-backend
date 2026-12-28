@@ -8,6 +8,8 @@ from zoneinfo import ZoneInfo
 
 from psycopg.rows import dict_row
 
+from app.db.plan_scope import plan_ids
+
 COUNTS = {"annual": 1, "half_yearly": 2, "quarterly": 4, "monthly": 12}
 
 
@@ -90,10 +92,11 @@ def history_for(conn, owner, policy_id=None):
             FROM payments t JOIN policies p ON p.id=t.policy_id
             JOIN plans s ON s.id=p.plan_id
             WHERE p.customer_id=%s AND (%s::text IS NULL OR p.id=%s)
+            AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
               AND (t.paid_on IS NULL OR t.paid_on<=%s)
             ORDER BY t.paid_on DESC NULLS LAST,t.id
         """,
-            (owner, policy_id, policy_id, today()),
+            (owner, policy_id, policy_id, plan_ids(), plan_ids(), today()),
         ).fetchall()
 
 
@@ -155,9 +158,10 @@ def summaries_for(conn, owner, policy_id=None):
             LEFT JOIN payments t ON t.policy_id=i.policy_id AND t.installment_no=i.number
                 AND t.status='paid' AND t.paid_on<=%s
             WHERE p.customer_id=%s AND (%s::text IS NULL OR p.id=%s)
+            AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
             GROUP BY p.id,s.name,i.policy_id,i.number ORDER BY p.id,i.number
         """,
-            (as_of, owner, policy_id, policy_id),
+            (as_of, owner, policy_id, policy_id, plan_ids(), plan_ids()),
         ).fetchall()
     groups = {}
     for row in rows:

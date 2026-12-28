@@ -35,7 +35,7 @@ def test_customer_service_failure(monkeypatch):
 
 
 @pytest.fixture
-def client(monkeypatch):
+def client(monkeypatch, markdown_catalog):
     monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "false")
     if os.getenv("TEST_PGVECTOR") != "1":
         pytest.skip("requires local PostgreSQL")
@@ -2060,6 +2060,9 @@ def test_hybrid_budget_is_per_member_and_exhaustion_stays_local(client, monkeypa
 
 
 def test_document_storefront(client, monkeypatch):
+    from app.rag.settings import settings
+
+    monkeypatch.setattr(settings, "documents_only", True)
     from psycopg.rows import dict_row
 
     from app.api import chat, checkout
@@ -2114,3 +2117,34 @@ def test_document_storefront(client, monkeypatch):
         "UPDATE policies SET wording_version='1.0' WHERE customer_id=%s", (owner,)
     )
     assert ask(question).status == "clarification"
+
+
+def test_document_chat_omits_retired_accounts(client, monkeypatch):
+    from app.db.customers import publish_document_plans
+    from app.rag.settings import settings
+
+    monkeypatch.setattr(settings, "documents_only", True)
+    http, conn = client
+    publish_document_plans(conn)
+    headers = login(client, "0000000004")
+
+    def ask(question):
+        result = http.post("/chat", headers=headers, json={"message": question}).json()
+        assert result["status"] == "answered", result
+        return result["answer"]
+
+    for question in (
+        "Show my policy",
+        "Show my payment history",
+        "Show my installment schedule",
+    ):
+        assert "Setu Basic" not in ask(question)
+    conn.execute(
+        "UPDATE policies SET plan_id='MDH07', wording_version='1.2' WHERE id='POL0004'"
+    )
+    for question in (
+        "List all the plans which I have purchased",
+        "Show my payment history",
+    ):
+        reply = ask(question)
+        assert "Madhumeh Plus" in reply and "POL0004" not in reply

@@ -13,6 +13,8 @@ from app.rag.hybrid import Evidence
 from app.safety.public import mask_entities
 from evals.questions import all_cases
 
+pytestmark = pytest.mark.usefixtures("markdown_catalog")
+
 
 @pytest.fixture
 def client():

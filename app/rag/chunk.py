@@ -60,8 +60,12 @@ def registry():
 
 
 @contextmanager
-def policy_scope():
-    current = registry()
+def policy_scope(*, documents_only=False):
+    if documents_only:
+        path = POLICIES.parent / "policy_topics.json"
+        current = _registry(path, fingerprint(path), ())
+    else:
+        current = registry()
     token = _active.set(current)
     try:
         # Materialize before the request can observe a subsequent publication.
@@ -295,6 +299,12 @@ if __name__ == "__main__":
 
 def product_pattern(*, short=False):
     labels = {c.plan_name.casefold() for c in load_chunks()}
+    if not registry().sources:
+        from .documents import labels as document_labels
+
+        labels = {name.casefold() for name in document_labels()}
+        if not labels:
+            return r"(?!)"
     if short:
         labels.update(
             alias.casefold()

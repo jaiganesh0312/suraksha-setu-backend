@@ -44,7 +44,7 @@ def test_location(question, expected):
 @pytest.mark.parametrize(
     ("question", "section"), [(REGRESSIONS[0], "9"), (REGRESSIONS[2], "4.4")]
 )
-def test_generation_intents_reach_answer_layer(question, section):
+def test_generation_intents_reach_answer_layer(question, section, markdown_catalog):
     import json
     from unittest.mock import Mock
 

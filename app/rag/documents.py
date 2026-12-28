@@ -4,6 +4,8 @@ import math
 import re
 import subprocess
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import lru_cache
 from threading import Lock
 
@@ -27,7 +29,22 @@ def normalized_label(label):
     return re.sub(r"[ _-]+", " ", label.casefold()).strip()
 
 
+_current_catalog = ContextVar("document_catalog", default=None)
+
+
+@contextmanager
+def catalog_snapshot():
+    paths = catalog()
+    token = _current_catalog.set(paths)
+    try:
+        yield paths
+    finally:
+        _current_catalog.reset(token)
+
+
 def catalog():
+    if (current := _current_catalog.get()) is not None:
+        return current
     paths = {}
     reserved = {c.plan_id.casefold() for c in load_chunks()}
     aliases = {
@@ -331,8 +348,9 @@ def index(path):
 
 
 def preload():
-    for path in catalog().values():
-        index(path)
+    with policy_scope(documents_only=settings.documents_only):
+        for path in catalog().values():
+            index(path)
 
 
 def search(path, query):

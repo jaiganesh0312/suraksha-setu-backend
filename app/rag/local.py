@@ -116,3 +116,24 @@ def render(question, evidence):
         "local_search",
         evidence=evidence,
     )
+
+
+def benefit_sections(text):
+    """Recognize free-look and cataract waiting-period questions."""
+    q = text.casefold().replace("’", "'").strip(" :?.!")
+    q = re.sub(r" (?:for|in|under|on)(?: the)?$", "", q)
+    if re.fullmatch(
+        r"(?:can i|will i|do i) get (?:(?:my )?money back|a (?:full )?refund)"
+        r" if i (?:change my mind|cancel(?: my policy)?)"
+        r"|(?:what is |what's )?(?:the )?free[- ]look period",
+        q,
+    ):
+        return "Free look"
+    if re.fullmatch(
+        r"how long (?:before|until) cataract surgery is covered"
+        r"|(?:what is|what's) the waiting period for cataract(?: surgery)?"
+        r"|how long (?:must|do) i (?:have to )?wait for cataract surgery",
+        q,
+    ):
+        return "Specified Diseases and Procedures"
+    return None

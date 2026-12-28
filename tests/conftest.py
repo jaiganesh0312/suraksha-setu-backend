@@ -13,3 +13,11 @@ def disable_live_chat(monkeypatch):
     monkeypatch.setenv("CHAT_ENABLED", "true")
     monkeypatch.setenv("CHAT_INTENT_MODEL_ENABLED", "false")
     monkeypatch.setenv("CHAT_INTENT_MODEL_ALL_REQUESTS", "false")
+
+
+@pytest.fixture
+def markdown_catalog(monkeypatch):
+    """Exercise the original Markdown fixtures separately from the PDF storefront."""
+    from app.rag.settings import settings
+
+    monkeypatch.setattr(settings, "documents_only", False)
