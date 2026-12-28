@@ -62,6 +62,14 @@ def money(amount):
     return "₹" + tail
 
 
+def payment_method(payment):
+    method = payment["method"] or payment["reported_method"]
+    if not method:
+        return "Not recorded"
+    label = "Net banking" if method.upper() == "NETBANKING" else method
+    return label if payment["method"] else f"{label} (customer reported)"
+
+
 def render(row, payment=None):
     config = DocumentSettings()
     for face in ("DejaVuSans", "DejaVuSans-Bold"):
@@ -141,7 +149,7 @@ def render(row, payment=None):
                     "Installment",
                     f"{payment['installment_no']} of {COUNTS[row['frequency']]}",
                 ),
-                ("Payment method", payment["method"] or "Not recorded"),
+                ("Payment method", payment_method(payment)),
                 ("Razorpay order / link", payment["gateway_order"]),
                 ("Razorpay payment", payment["payment_id"]),
                 ("Ledger reference", payment["id"]),
@@ -219,7 +227,7 @@ def download(
             payment = cur.execute(
                 """
                 SELECT t.*, coalesce(g.gateway_order,c.link) AS gateway_order,
-                       g.payment_id,g.method
+                       g.payment_id,g.method,g.reported_method
                 FROM payments t JOIN policies p ON p.id=t.policy_id
                 LEFT JOIN checkouts c ON c.id=t.id AND c.customer_id=p.customer_id AND c.paid
                 LEFT JOIN payment_captures g ON g.checkout_id=c.id AND g.status='applied'

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS payment_captures (
     ticket_id text REFERENCES tickets(id)
 );
 ALTER TABLE payment_captures ADD COLUMN IF NOT EXISTS method text;
+ALTER TABLE payment_captures ADD COLUMN IF NOT EXISTS reported_method text;
 CREATE INDEX IF NOT EXISTS capture_checkout ON payment_captures(checkout_id);
 CREATE UNIQUE INDEX IF NOT EXISTS applied_once ON payment_captures(checkout_id) WHERE status='applied';
 

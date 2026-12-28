@@ -2363,6 +2363,18 @@ def test_member_documents_all_ten(client, monkeypatch, tmp_path):
                 serial = next(w for w in text.split() if w.startswith("SS-R-"))
                 assert serial in extract(http.get(url, headers=owner).content)
                 numbers.add(serial)
+                conn.execute(
+                    "UPDATE payment_captures SET reported_method='NETBANKING' WHERE checkout_id=%s",
+                    (ref,),
+                )
+                assert "UPI" in extract(http.get(url, headers=owner).content)
+                conn.execute(
+                    "UPDATE payment_captures SET method=NULL WHERE checkout_id=%s",
+                    (ref,),
+                )
+                assert "Net banking (customer reported)" in extract(
+                    http.get(url, headers=owner).content
+                )
             else:
                 assert money(plan["si"]) in text
         conn.execute(

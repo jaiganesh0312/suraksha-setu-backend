@@ -821,7 +821,7 @@ append `--live`. Checkpoints live under `.diagnostics/directory/`.
 
 ### Enrolled member documents
 
-Run `uv sync --locked` and `uv run python -m app.db.customers migrate` before deploying the API. The migration adds a nullable payment method to signed gateway captures. Old transactions can lack a method or gateway ID. The download uses only posted payments and applied captures and never contacts Razorpay.
+Run `uv sync --locked` and `uv run python -m app.db.customers migrate` before deploying the API. The migration adds separate nullable fields for the signed gateway method and a customer-reported method. Receipts label customer reports and always prefer the gateway method. Old transactions can lack a method or gateway ID. The download uses only posted payments and applied captures and never contacts Razorpay.
 
 Install DejaVu Sans regular and bold (Debian package `fonts-dejavu-core`) or set `DOCUMENT_FONT_DIR` to the folder containing DejaVuSans.ttf and DejaVuSans-Bold.ttf. Set `DOCUMENT_ISSUER` and, if appropriate, `DOCUMENT_GSTIN` to verified issuer details. The default issuer is the fictional insurer in the ten demo wordings. A receipt is a payment acknowledgment, not a tax invoice.
 
