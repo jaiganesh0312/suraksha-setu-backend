@@ -86,8 +86,9 @@ def history_for(conn, owner, policy_id=None):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
-            SELECT t.id,t.policy_id,t.installment_no,t.amount,t.status,t.paid_on
+            SELECT s.name AS plan_name,t.id,t.policy_id,t.installment_no,t.amount,t.status,t.paid_on
             FROM payments t JOIN policies p ON p.id=t.policy_id
+            JOIN plans s ON s.id=p.plan_id
             WHERE p.customer_id=%s AND (%s::text IS NULL OR p.id=%s)
               AND (t.paid_on IS NULL OR t.paid_on<=%s)
             ORDER BY t.paid_on DESC NULLS LAST,t.id
@@ -124,6 +125,7 @@ def summarize(rows, as_of):
     upcoming = next((i for i in remaining if i["due_date"] > as_of), None)
     return {
         "policy_id": first["policy_id"],
+        "plan_name": first["plan_name"],
         "frequency": first["frequency"],
         "as_of": as_of,
         "premium": first["premium"],
@@ -146,13 +148,14 @@ def summaries_for(conn, owner, policy_id=None):
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(
             """
-            SELECT p.id AS policy_id,p.premium,p.frequency,i.number,i.due_date,i.amount,
+            SELECT s.name AS plan_name,p.id AS policy_id,p.premium,p.frequency,i.number,i.due_date,i.amount,
                 COALESCE(sum(t.amount),0) AS paid
-            FROM policies p LEFT JOIN installments i ON p.id=i.policy_id
+            FROM policies p JOIN plans s ON s.id=p.plan_id
+            LEFT JOIN installments i ON p.id=i.policy_id
             LEFT JOIN payments t ON t.policy_id=i.policy_id AND t.installment_no=i.number
                 AND t.status='paid' AND t.paid_on<=%s
             WHERE p.customer_id=%s AND (%s::text IS NULL OR p.id=%s)
-            GROUP BY p.id,i.policy_id,i.number ORDER BY p.id,i.number
+            GROUP BY p.id,s.name,i.policy_id,i.number ORDER BY p.id,i.number
         """,
             (as_of, owner, policy_id, policy_id),
         ).fetchall()

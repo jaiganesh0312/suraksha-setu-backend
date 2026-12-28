@@ -97,8 +97,8 @@ CASES = LIVE + (
         ("CLM0001", "rejected"),
     ),
     Case("claims", 99, CLAIM, "claims", ("No claims",)),
-    Case("account", 4, "Show my policy.", "my_policy", ("Setu Basic", "POL0004")),
-    Case("account", 7, "Show my policy.", "my_policy", ("Setu Senior", "POL0007")),
+    Case("account", 4, "Show my policy.", "my_policy", ("Setu Basic", "active")),
+    Case("account", 7, "Show my policy.", "my_policy", ("Setu Senior", "active")),
     Case(
         "account",
         99,

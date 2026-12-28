@@ -865,7 +865,13 @@ def test_chat_claims_are_live_and_owner_only(client):
     first = ask({**a, "X-Customer-ID": "CUST0007"})
     assert "CLM0001" in first["answer"] and "rejected" in first["answer"]
     assert "CLM0002" not in first["answer"]
-    assert "POL0004" in ask(a, "Show my policy.")["answer"]
+    for question in (
+        "Show my policy.",
+        "List all the plans which I have purchased",
+        "Show my payment history",
+    ):
+        reply = ask(a, question)["answer"]
+        assert "Setu Basic" in reply and "POL0004" not in reply
     assert "submitted" in ask(b)["answer"]
     conn.execute("UPDATE claims SET status='under_review' WHERE id='CLM0002'")
     assert "under review" in ask(b)["answer"]
@@ -977,7 +983,7 @@ def test_independent_reads_overlap_and_partial_failure(client, monkeypatch):
     data = response.json()
     assert [r["status"] for r in data["branches"]] == ["unavailable", "answered"]
     assert "PRIVATE" not in response.text and "No claims" not in response.text
-    assert "POL0004" in data["answer"]
+    assert "Setu Basic" in data["answer"]
 
 
 def test_unsupported_and_live_claim(client):
@@ -1021,9 +1027,9 @@ def test_account_questions_override_public_hints(client):
     http, _ = client
     member = login(client, "0000000007")
     for message, path, content in (
-        ("What is my policy status?", "my_policy", "POL0007"),
-        ("Can you show me my policy details?", "my_policy", "POL0007"),
-        ("When does my plan expire?", "my_policy", "POL0007"),
+        ("What is my policy status?", "my_policy", "Setu Senior"),
+        ("Can you show me my policy details?", "my_policy", "Setu Senior"),
+        ("When does my plan expire?", "my_policy", "Setu Senior"),
         ("Do I have any pending claims?", "claims", "CLM0002"),
         ("How many claims have I made?", "claims", "You have 1 claim."),
     ):

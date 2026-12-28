@@ -289,7 +289,7 @@ def answer(data, kind, question=""):
                 return "No failed payments were found in your payment history."
         return (
             "\n".join(
-                f"{r['policy_id']} · {r['paid_on'] or 'No settlement date'} · INR {r['amount']:,} · {r['status']}"
+                f"{r['plan_name']} · {r['paid_on'] or 'No settlement date'} · INR {r['amount']:,} · {r['status']}"
                 for r in rows
             )
             or "No payment transactions were found for your account."
@@ -299,13 +299,13 @@ def answer(data, kind, question=""):
         if len(summaries) == 1:
             return render(summaries[0])
         return (
-            "\n".join(f"{s['policy_id']} · {render(s)}" for s in summaries)
+            "\n".join(f"{s['plan_name']} · {render(s)}" for s in summaries)
             or "No policy was found for your account."
         )
     answers = []
     for s in data["summaries"]:
         text = (
-            f"{s['policy_id']} · {s['frequency'].replace('_', '-')} premium as of {s['as_of']}. "
+            f"{s['plan_name']} · {s['frequency'].replace('_', '-')} premium as of {s['as_of']}. "
             f"You’ve paid {s['paid_installments']} of {s['total_installments']} installments in full. "
             f"{s['remaining_installments']} remaining. Total paid INR {s['total_paid']:,}. "
             f"Due now INR {s['due_now']:,} (including INR {s['overdue']:,} overdue). "

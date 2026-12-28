@@ -56,7 +56,7 @@ def account_answer(owner, intent, question=""):
     if intent == "my_policy":
         return (
             "\n".join(
-                f"{p['plan_name']} · {p['id']} · {p['status']} · {p['start_date']} to {p['end_date']}. "
+                f"{p['plan_name']} · {p['status']} · {p['start_date']} to {p['end_date']}. "
                 f"Sum insured INR {p['sum_insured']:,}. Annual premium INR {p['premium']:,}."
                 for p in result["policies"]
             )

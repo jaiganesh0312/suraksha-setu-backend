@@ -17,6 +17,7 @@ def test_due_today_is_not_overdue():
         [
             {
                 "policy_id": "POL0001",
+                "plan_name": "Setu Family",
                 "number": 1,
                 "frequency": "annual",
                 "due_date": day,
@@ -33,3 +34,31 @@ def test_due_today_is_not_overdue():
     assert payment_chat.overdue_status(summary) == (
         "No installments are overdue. ₹4,000 is due today (25 Dec 2026)."
     )
+
+
+def test_purchased_plans_and_payments_use_plan_names(monkeypatch):
+    from app.agents import execution, routing
+
+    question = "List all the plans which I have purchased"
+    assert routing.signals(question) == ("my_policy",)
+    policy = dict(
+        id="POL" + "a" * 32,
+        plan_name="Setu Basic",
+        status="active",
+        start_date="2026-12-28",
+        end_date="2027-12-27",
+        sum_insured=300000,
+        premium=6000,
+    )
+    payment = dict(
+        policy_id=policy["id"],
+        plan_name=policy["plan_name"],
+        paid_on=policy["start_date"],
+        amount=6000,
+        status="paid",
+    )
+    records = {"policies": [policy], "payments": [payment]}
+    monkeypatch.setattr(execution, "read", lambda owner, tool: records)
+    for intent in ("my_policy", "history"):
+        reply = execution.account_answer("owner", intent, question)
+        assert "Setu Basic" in reply and policy["id"] not in reply
