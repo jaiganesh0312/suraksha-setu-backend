@@ -10,6 +10,45 @@ uv run python -m pytest -q
 uv run fastapi dev app/main.py
 ```
 
+## Hosted chat for the ten policy PDFs
+
+Set `POLICY_DOCUMENTS_ONLY=true` (default), `CHAT_ENABLED=true` and `LLM_ENABLED=true`.
+Set `LLM_MODEL_ID` for Bedrock Converse tools and `CHAT_SYNTHESIS_MODEL` for
+ConverseStream. The latter defaults to APAC Nova Pro. Amazon Rerank v1 runs
+in `CHAT_RERANK_REGION` (default us-west-2). Review regional data transfer
+before enabling hosted chat. Comprehend receives locally masked questions.
+Only redacted questions and public wording go to retrieval and generation.
+Member tools use the verified session and render account data locally. All
+hosted turns bypass the public response cache. Claims and ticket creation
+remain separate from the four hosted read tools.
+
+Use PostgreSQL with pgvector 0.8+ and the existing database connection settings.
+The dry run reports missing Titan vectors. Set the call limit to the approved
+count before publishing. Each successful vector is cached locally. Throttling
+pauses ingestion for 30 seconds. Publication replaces only `policy_children`
+in one transaction. Republish after changing PDFs or chunking.
+
+```sh
+uv run python -m app.rag.production
+uv run python -m app.rag.production --max-calls 2559 --publish
+uv run python -m evals.production --live
+```
+
+The last command incurs model charges. Recall uses the plan and section of
+the same child, with annexure names matched to headings. Grounding checks
+the expected wait in both answer and cited excerpt across all ten products.
+Five paired comparisons require the correct value and citation in each cell.
+Payment and adversarial isolation probes use live routing with fixture reads.
+Run the database tests with `TEST_PGVECTOR=1` for owner-scoped SQL checks.
+
+POST JSON to `/chat` as before. Send `Accept: text/event-stream` to receive
+JSON-encoded `delta` strings and an authoritative `done` response object.
+Replace provisional text on completion and discard it on `error` or disconnect.
+A missing or stale index or failed reranker makes the hosted request unavailable.
+With generation disabled or the legacy Markdown catalog enabled, the existing
+local and compatibility paths still apply. Older optional retrieval settings
+below describe those paths.
+
 GET /health returns `{"status":"ok"}`. Chunking and tests run offline once dependencies are installed.
 
 ## Public policy wordings

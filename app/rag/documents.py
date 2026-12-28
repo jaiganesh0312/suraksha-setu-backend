@@ -209,12 +209,39 @@ def extract(path, *, spec=None):
     def chunk(text):
         parts[section] += 1
         return PolicyChunk(
-            code, name, version[1], section, heading, text, path.name, parts[section]
+            code,
+            name,
+            version[1],
+            section,
+            heading,
+            text,
+            path.name,
+            parts[section],
+            page_number=page if " | " in text else start_page,
         )
 
     # Layout extraction indents wrapped cell values to the value column.
     body = re.sub(r"\n {30,}(?=\S)", " ", body)
-    for line in body.splitlines():
+    page = start_page = 2
+    pending = None
+    for line in body.replace("\f", "\n\f\n").split("\n"):
+        if pending:
+            if (
+                line.startswith(" " * 14)
+                and line.strip()
+                and len(re.split(r"\s{2,}", line.strip())) == 1
+            ):
+                pending[1] += " " + line.strip()
+                continue
+            yield chunk(
+                "\n".join(
+                    filter(None, [" ".join(notes), zone, header, " | ".join(pending)])
+                )
+            )
+            pending = None
+        if line == "\f":
+            page += 1
+            continue
         line = line.strip()
         if not line or "Synthetic test document" in line:
             continue
@@ -228,6 +255,7 @@ def extract(path, *, spec=None):
             if notes:
                 yield chunk(" ".join(notes))
             section, heading = match.groups()
+            start_page = page
             notes = []
             header = zone = ""
             if " means " in heading:
@@ -243,13 +271,15 @@ def extract(path, *, spec=None):
         ):
             header = " | ".join(fields)
         elif header and len(fields) > 1:
-            yield chunk(
-                "\n".join(
-                    filter(None, [" ".join(notes), zone, header, " | ".join(fields)])
-                )
-            )
+            pending = fields
         else:
             notes.append(line)
+    if pending:
+        yield chunk(
+            "\n".join(
+                filter(None, [" ".join(notes), zone, header, " | ".join(pending)])
+            )
+        )
     if notes:
         yield chunk(" ".join(notes))
 

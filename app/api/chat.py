@@ -1,5 +1,6 @@
 """Route public wording questions and authenticated account lookups."""
 
+import json
 import logging
 import re
 import subprocess
@@ -12,7 +13,9 @@ from uuid import UUID
 
 import anyio
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -45,6 +48,7 @@ class ChatSettings(BaseSettings):
     )
     enabled: bool = False
     rerank_region: str | None = Field(default=None, pattern=r"^[a-z]{2}-[a-z]+-\d$")
+    synthesis_model: str = "apac.amazon.nova-pro-v1:0"
     pdf_vectors: bool = False
     document_selection: bool = False
     intent_model_enabled: bool = False
@@ -194,6 +198,7 @@ class ChatService:
         # ChatService is request-scoped. Reuse a detector result only for
         # identical inputs within this request.
         settings = ChatSettings()
+        self.synthesis_model = settings.synthesis_model
         self.local_enabled = settings.enabled
 
         @lru_cache(maxsize=1)
@@ -210,6 +215,8 @@ class ChatService:
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
         self.rerank_region = settings.rerank_region if self.enabled else None
+        if retrieval.documents_only and self.enabled and not self.rerank_region:
+            self.rerank_region = "us-west-2"
         self.pdf_vectors = self.enabled and settings.pdf_vectors
         self.document_selection = self.enabled and settings.document_selection
         self.topic = None
@@ -312,19 +319,58 @@ async def chat(
         request.app.state.chat_limiter = chat_runtime.chat_limiter()
     start = monotonic()
 
-    def run():
+    def run(emit=None):
         request.state.trace.duration("queue", start)
         with policy_scope(documents_only=retrieval.documents_only):
             if retrieval.documents_only:
                 with documents.catalog_snapshot() as paths, restrict_plans(paths):
-                    return handle_chat(body, request, credentials, response, backend)
-            return handle_chat(body, request, credentials, response, backend)
+                    return handle_chat(
+                        body, request, credentials, response, backend, emit
+                    )
+            return handle_chat(body, request, credentials, response, backend, emit)
 
-    return await anyio.to_thread.run_sync(run, limiter=request.app.state.chat_limiter)
+    limiter = request.app.state.chat_limiter
+    if "text/event-stream" in request.headers.get("accept", ""):
+
+        async def events():
+            send, receive = anyio.create_memory_object_stream(16)
+
+            async def produce():
+                async with send:
+
+                    def push(delta):
+                        anyio.from_thread.run(send.send, ("delta", delta))
+
+                    try:
+                        result = await anyio.to_thread.run_sync(
+                            run, push, limiter=limiter
+                        )
+                        await send.send(("done", result.model_dump(mode="json")))
+                    except HTTPException as exc:
+                        await send.send(
+                            ("error", {"status": exc.status_code, "detail": exc.detail})
+                        )
+
+            async with anyio.create_task_group() as group, receive:
+                group.start_soon(produce)
+                async for event, payload in receive:
+                    yield f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        )
+    return await anyio.to_thread.run_sync(run, limiter=limiter)
 
 
-def handle_chat(body, request, credentials, response, backend):
-    text = body.routing_text()
+def handle_chat(body, request, credentials, response, backend, emit=None):
+    hosted = (
+        retrieval.documents_only
+        and isinstance(backend, ChatService)
+        and backend.enabled
+    )
+    text = public.normalize(body.message) if hosted else body.routing_text()
     if not text:
         raise HTTPException(422, "Enter a policy question.")
     if request.query_params:
@@ -342,6 +388,35 @@ def handle_chat(body, request, credentials, response, backend):
                 turns := history.read_thread(conn, owner, body.conversation_id)
             ):
                 raise HTTPException(404, "Saved chat was not found.")
+
+    if hosted:
+        from app.agents import converse
+
+        if credentials and not owner:
+            if not auth.AuthSettings().demo_enabled:
+                raise HTTPException(401, "Sign in again.")
+            with auth.connect() as conn:
+                owner = auth.owner(conn, credentials)
+        try:
+            result, private = converse.respond(
+                body, turns, owner, backend, emit or (lambda _: None)
+            )
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+            OSError,
+            ModelError,
+            BotoCoreError,
+            ClientError,
+            *chat_runtime.DB_ERRORS,
+        ) as exc:
+            logging.getLogger(__name__).warning(
+                "Hosted chat failed: %s", type(exc).__name__
+            )
+            raise unavailable() from None
+        return finish(body, owner, result, request.state.trace, private)
 
     if retrieval.documents_only:
         if re.search(r"\bsetu[ _-]+(?:basic|family|senior)\b", text, re.IGNORECASE):
@@ -430,6 +505,7 @@ def handle_chat(body, request, credentials, response, backend):
     key = None
     if (
         plan.cache_eligible
+        and not credentials
         and not body.save_history
         and not guard(text)
         and not re.search(r"\d", public_query)
@@ -449,12 +525,18 @@ def handle_chat(body, request, credentials, response, backend):
         except OSError:
             logging.getLogger(__name__).warning("Public cache fingerprint unavailable")
     result = chat_runtime.cache.resolve(key, compute, trace) if key else compute()
+    return finish(
+        body, owner, result, trace, plan.login or "lowest_premium" in plan.ready
+    )
+
+
+def finish(body, owner, result, trace, private):
     trace.path = result.path
     trace.citations = len(result.citations)
     trace.outcome = result.status
     if body.save_history:
         # History never stores account snapshots, rejected input or ticket actions.
-        if plan.login or "lowest_premium" in plan.ready or result.status == "refused":
+        if private or result.status == "refused":
             turn = {"message": "Account or restricted request", "private": True}
         else:
             turn = {

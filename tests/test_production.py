@@ -1,0 +1,281 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.agents import converse
+from app.api import chat
+from app.main import app
+from app.rag import production
+from app.rag.chunk import PolicyChunk
+
+
+@pytest.mark.parametrize(
+    "owner,name,args",
+    [
+        (None, "get_my_policies", {}),
+        (None, "get_my_payments", {}),
+        ("alice", "get_my_payments", {"customer_id": "bob"}),
+        ("alice", "get_my_policies", {"policy_id": "bob"}),
+        (None, "compare_plans", {"plan_ids": ["mine"], "topic": "rent"}),
+        (
+            None,
+            "search_policy_docs",
+            {"query": "rent", "plan_ids": ["A"], "include_tables": 1},
+        ),
+    ],
+)
+def test_tools(owner, name, args):
+    with pytest.raises(ValueError):
+        converse.validate([{"name": name, "input": args}], owner, {"A": ("Alpha", "1")})
+
+
+def corpus():
+    def clause(section, title, text):
+        return PolicyChunk(
+            "A", "Alpha", "1", section, title, text, "source", page_number=3
+        )
+
+    return production.Corpus(
+        [
+            SimpleNamespace(
+                chunks=[
+                    clause("1", "Schedule", "Room limit | Amount\nStandard | 100"),
+                    clause("2.1", "Admission", "Admission means an overnight stay."),
+                    clause("3", "Benefits", "Subject to waiting periods."),
+                    clause("3.1", "Room", "Admission required."),
+                    clause("5", "Exclusions", "Excluded services"),
+                    clause("5.1", "Sports", "Racing excluded."),
+                ]
+            )
+        ]
+    )
+
+
+def test_expands():
+    data = corpus()
+    assert "--- | ---" in data.children[0].embedding_text
+    assert {c.section for c in data.expand([data.children[3]])} == {
+        "2.1",
+        "3",
+        "3.1",
+        "5",
+        "5.1",
+    }
+
+
+def test_stream_validation(monkeypatch):
+    def events():
+        yield {"contentBlockDelta": {"delta": {"text": "Limit 100 [Alpha §1]\n"}}}
+        assert emitted
+        yield {"messageStop": {"stopReason": "end_turn"}}
+
+    emitted = []
+    monkeypatch.setattr(converse.aws, "call", lambda *a, **kw: {"stream": events()})
+    evidence = [corpus().children[0].chunk]
+    assert (
+        converse.synthesize("model", ["room"], evidence, False, emitted.append)[1]
+        == evidence
+    )
+    monkeypatch.setattr(
+        converse.aws,
+        "call",
+        lambda *a, **kw: {
+            "stream": [
+                {"contentBlockDelta": {"delta": {"text": "Limit [Other §1]"}}},
+                {"messageStop": {"stopReason": "end_turn"}},
+            ]
+        },
+    )
+    assert converse.synthesize("model", ["room"], evidence, False, emitted.append) == (
+        "",
+        [],
+    )
+
+
+def test_hosted_sse(monkeypatch):
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: True)
+    monkeypatch.setattr(chat.public, "redact", lambda x: x)
+    data = corpus()
+    monkeypatch.setattr(production, "corpus", lambda: data)
+    monkeypatch.setattr(production, "search", lambda *args: [data.children[0]])
+    monkeypatch.setattr(chat.routing, "route", Mock(side_effect=AssertionError))
+
+    def call(service, operation, **kwargs):
+        assert "CUST123" not in str(kwargs)
+        if operation == "converse":
+            assert len(kwargs["toolConfig"]["tools"]) == 2
+            return {
+                "stopReason": "tool_use",
+                "output": {
+                    "message": {
+                        "content": [
+                            {
+                                "toolUse": {
+                                    "name": "search_policy_docs",
+                                    "input": {
+                                        "query": "room",
+                                        "plan_ids": ["A"],
+                                        "include_tables": True,
+                                    },
+                                }
+                            }
+                        ]
+                    }
+                },
+            }
+        assert operation == "converse_stream"
+        return {
+            "stream": [
+                {"contentBlockDelta": {"delta": {"text": "Limit 100 [Alpha §1]"}}},
+                {"messageStop": {"stopReason": "end_turn"}},
+            ]
+        }
+
+    monkeypatch.setattr(converse.aws, "call", call)
+    with TestClient(app) as client:
+        response = client.post(
+            "/chat",
+            json={"message": "CUST123 room rent?"},
+            headers={"accept": "text/event-stream"},
+        )
+        assert "event: delta" in response.text and "event: done" in response.text
+
+
+def test_comparison_isolates_plan_evidence(monkeypatch):
+    from dataclasses import replace
+
+    first = corpus().children[0].chunk
+    second = replace(first, plan_id="B", plan_name="Beta", text="Standard | 200")
+
+    def invoke(service, operation, **kwargs):
+        prompt = kwargs["messages"][0]["content"][0]["text"]
+        assert ("Alpha" in prompt) != ("Beta" in prompt)
+        value = "100 [Alpha §1]" if "Alpha" in prompt else "200 [Beta §1]"
+        return {
+            "stream": [
+                {"contentBlockDelta": {"delta": {"text": value}}},
+                {"messageStop": {"stopReason": "end_turn"}},
+            ]
+        }
+
+    monkeypatch.setattr(converse.aws, "call", invoke)
+    updates = []
+    answer, cited = converse.synthesize(
+        "model", ["room rent"], [first, second], True, updates.append
+    )
+    assert answer == "".join(updates)
+    assert "| Alpha | 100 [Alpha §1] |" in answer
+    assert "| Beta | 200 [Beta §1] |" in answer
+    assert cited == [first, second]
+
+
+def test_numeric_table_query_requires_rerank(monkeypatch):
+    from contextlib import nullcontext
+
+    conn = Mock()
+    conn.execute.return_value.fetchall.return_value = [(0,)]
+    monkeypatch.setattr(production.policies, "connect", lambda: nullcontext(conn))
+    monkeypatch.setattr(
+        production.embed,
+        "invoke",
+        lambda _: {"embedding": [1.0] + [0.0] * 1023, "inputTextTokenCount": 3},
+    )
+    ranker = Mock(side_effect=ValueError("invalid rank"))
+    monkeypatch.setattr(production.rerank, "order", ranker)
+    with pytest.raises(ValueError, match="invalid rank"):
+        production.search(corpus(), "100 per day", ["A"], True, False, "us-west-2")
+    assert ranker.call_args.args[2][0].chunk_type == "table"
+    assert any("embedding <=>" in c.args[0] for c in conn.execute.call_args_list)
+    assert any("terms @@" in c.args[0] for c in conn.execute.call_args_list)
+
+
+def test_rerank_throttle_does_not_repeat_embedding(monkeypatch):
+    from contextlib import nullcontext
+
+    conn = Mock()
+    conn.execute.return_value.fetchall.return_value = [(0,)]
+    monkeypatch.setattr(production.policies, "connect", lambda: nullcontext(conn))
+    embed = Mock(
+        return_value={"embedding": [1.0] + [0.0] * 1023, "inputTextTokenCount": 3}
+    )
+    monkeypatch.setattr(production.embed, "invoke", embed)
+    child = corpus().children[0]
+    monkeypatch.setattr(
+        production.rerank,
+        "order",
+        Mock(
+            side_effect=[
+                production.ServiceUnavailable("quota", throttled=True),
+                [child],
+            ]
+        ),
+    )
+    monkeypatch.setattr(production.time, "sleep", Mock())
+    assert production.search(
+        corpus(), "100 per day", ["A"], True, False, "us-west-2"
+    ) == [child]
+    embed.assert_called_once()
+
+
+def test_public_row_recovery_requires_exact_scoped_key():
+    from dataclasses import replace
+
+    original = corpus().children[0].chunk
+    alpha = replace(original, text="Code | Name\nX-071 | Maple\nX-072 | Elm")
+    beta = replace(alpha, plan_id="B", plan_name="Beta")
+    data = production.Corpus([SimpleNamespace(chunks=[alpha, beta])])
+    assert data.exact_rows("location of x-072?", ["A"]) == [0]
+    assert data.exact_rows("location of x-072?", ["B"]) == [1]
+    assert not data.exact_rows("location of x-072?", ["A", "B"])
+    assert not data.exact_rows("x-07", ["A"])
+    safe = "Find X-072 for [REDACTED]"
+    assert converse.search_query(safe, "[REDACTED]", data, ["A"]) == safe
+    assert (
+        converse.search_query("Which prices?", "Alpha", data, ["A"]) == "Which prices?"
+    )
+    assert safe in converse.search_query(safe, "location", data, ["A"])
+    assert (
+        converse.search_query(safe, "X-072 location", data, ["A"]) == "X-072 location"
+    )
+
+
+def test_diversity_limits_sibling_clauses_without_losing_ranked_tail():
+    from dataclasses import replace
+
+    source = corpus().children[0]
+    ranked = [
+        replace(source, chunk=replace(source.chunk, section=s))
+        for s in ("1.1", "1.2", "1.3", "1.4", "2.1", "3", "4")
+    ]
+    result = production.ranked_children(ranked, set())
+    assert [r.chunk.section for r in result] == [
+        "1.1",
+        "1.2",
+        "2.1",
+        "3",
+        "4",
+        "1.3",
+        "1.4",
+    ]
+    assert production.ranked_children(ranked, {ranked[-1]})[0] == ranked[-1]
+
+
+def test_named_section_match_requires_exact_title_and_plan():
+    from dataclasses import replace
+
+    from evals.production import match
+
+    child = corpus().children[0]
+    child = replace(
+        child,
+        chunk=replace(child.chunk, heading="Appendix B: Procedures", section="9.2"),
+    )
+    label = {"policy_id": "A", "section": "Appendix B"}
+    assert match(child, label)
+    assert not match(child, label, legacy=True)
+    assert not match(child, {**label, "policy_id": "B"})
+    assert not match(child, {**label, "section": "9"})
+    assert not match(child, {**label, "section": "Appendix C"})

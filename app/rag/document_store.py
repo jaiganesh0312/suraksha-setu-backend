@@ -12,7 +12,7 @@ from .revisions import check
 from .settings import settings
 
 # Bump when extraction or the persisted chunk schema changes.
-FORMAT = "1"
+FORMAT = "3"
 chunks = TypeAdapter(list[PolicyChunk])
 log = logging.getLogger(__name__)
 

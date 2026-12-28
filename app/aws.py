@@ -19,7 +19,9 @@ _slots = BoundedSemaphore(_CAPACITY)
 
 
 class ServiceUnavailable(OSError):
-    pass
+    def __init__(self, *args, throttled=False):
+        super().__init__(*args)
+        self.throttled = throttled
 
 
 def client(service, region=None):
@@ -62,10 +64,9 @@ def _request(service, operation, **params):
         ):
             code = "Unknown"
         log.warning("AWS %s.%s failed code=%s", service, operation, code)
-        if code in {
-            "ThrottlingException",
-            "ServiceUnavailableException",
-        }:
+        if code == "ThrottlingException":
+            raise ServiceUnavailable(service, throttled=True) from None
+        if code == "ServiceUnavailableException":
             raise ServiceUnavailable(service) from None
         raise OSError(service) from None
     except BotoCoreError as exc:

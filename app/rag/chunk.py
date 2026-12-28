@@ -106,6 +106,7 @@ class PolicyChunk:
     row_label: str = field(default="", compare=False)
     variants: tuple[str, ...] = field(default=(), compare=False)
     search_phrases: tuple[str, ...] = field(default=(), compare=False)
+    page_number: int | None = None
 
     @property
     def topic(self):

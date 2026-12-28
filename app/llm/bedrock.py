@@ -17,7 +17,7 @@ class Bedrock:
             "modelId": model_id,
             "system": [{"text": system}],
             "messages": [{"role": "user", "content": [{"text": prompt}]}],
-            "inferenceConfig": {"maxTokens": 256, "temperature": 0.0},
+            "inferenceConfig": {"maxTokens": 1536, "temperature": 0.0},
         }
         try:
             data = self._invoke(body)
