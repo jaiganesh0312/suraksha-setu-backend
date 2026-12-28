@@ -1,0 +1,352 @@
+case,scope,question,expected,first_result,first_pass,retested,latest_pass
+0,portfolio,How many installments are remaining for these policies?,remaining_count,remaining_count,True,False,True
+1,portfolio,Any EMIs still left to pay on my policies?,remaining_count,remaining_count,True,False,True
+2,portfolio,How many instalments have I paid in full?,paid_count,paid_count,True,False,True
+3,portfolio,How many installments are there in my plan in total?,total_count,total_count,True,False,True
+4,portfolio,How much have I paid in premiums so far?,paid_total,paid_total,True,False,True
+5,portfolio,What is my outstanding balance?,balance,balance,True,False,True
+6,portfolio,What do I need to pay today?,due_now,due_now,True,False,True
+7,portfolio,When is my next installment and how much is it?,next_due,next_due,True,False,True
+8,portfolio,Which of my payments are past due?,overdue,overdue,True,False,True
+9,portfolio,How many instalments have I missed?,overdue_count,overdue_count,True,False,True
+10,portfolio,What is the total premium on my policies?,premium,premium,True,False,True
+11,portfolio,How frequently do I pay my premiums?,frequency,frequency,True,False,True
+12,portfolio,Give me a summary of my payments.,summary,summary,True,False,True
+13,portfolio,Show my full installment schedule.,schedule,schedule,True,False,True
+14,portfolio,List the instalments I have already paid.,paid_list,paid_list,True,False,True
+15,portfolio,Show just my unpaid installments.,unpaid_list,unpaid_list,True,False,True
+16,portfolio,Which installments have I only partly paid?,partial,partial,True,False,True
+17,portfolio,Can I pay my installment early?,early_payment,early_payment,True,False,True
+18,portfolio,Can I pay my installment early for the policies I purchased?,early_payment,early_payment,True,False,True
+19,portfolio,Do I have to pay my next instalment before its due date?,early_timing,early_timing,True,False,True
+20,portfolio,Do I get a discount for paying my premium in advance?,early_benefits,early_benefits,True,True,True
+21,portfolio,How do I pay my pending instalments?,payment_help,payment_help,True,False,True
+22,portfolio,Can I have my payment receipts?,receipts,receipts,True,False,True
+23,portfolio,Show my transaction history.,history,history,True,False,True
+24,portfolio,When and how much was my last successful payment?,last_payment,last_payment,True,False,True
+25,portfolio,Did my last payment go through?,status,status,True,False,True
+26,portfolio,Are there any failed payments on my account?,failed,failed,True,False,True
+27,portfolio,Have I paid all my premiums in full?,remaining_count,remaining_count,True,False,True
+28,portfolio,How many installments have I paid and how many are left?,progress,progress,True,False,True
+29,portfolio,How much have I paid and what balance is left?,summary,ValueError,False,True,True
+30,AAR01,How many installments remain on my Aarogya Essential policy?,remaining_count,remaining_count,True,False,True
+31,GBH05,How many installments remain on my Gambhir Raksha policy?,remaining_count,remaining_count,True,False,True
+32,GRP09,How many installments remain on my Karmachari Group Cover policy?,remaining_count,remaining_count,True,False,True
+33,KUT02,How many installments remain on my Kutumb Shield policy?,remaining_count,remaining_count,True,False,True
+34,MAT04,How many installments remain on my Matri Suraksha policy?,remaining_count,remaining_count,True,False,True
+35,MDH07,How many installments remain on my Madhumeh Plus policy?,remaining_count,remaining_count,True,False,True
+36,NAR08,How many installments remain on my Nari Samman policy?,remaining_count,remaining_count,True,False,True
+37,PRM10,How many installments remain on my Sampoorna Premier policy?,remaining_count,remaining_count,True,False,True
+38,SUP06,How many installments remain on my Uchcha Top-Up policy?,remaining_count,remaining_count,True,False,True
+39,VAR03,How many installments remain on my Varishtha Care policy?,remaining_count,remaining_count,True,False,True
+40,portfolio,Which of my transactions are pending confirmation?,pending_transactions,pending_transactions,True,False,True
+41,AAR01,"For Aarogya Essential only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+42,AAR01,"For Aarogya Essential only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+43,AAR01,"For Aarogya Essential only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+44,AAR01,"For Aarogya Essential only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+45,AAR01,"For Aarogya Essential only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+46,AAR01,"For Aarogya Essential only, What is my outstanding balance?",balance,balance,True,False,True
+47,AAR01,"For Aarogya Essential only, What do I need to pay today?",due_now,due_now,True,False,True
+48,AAR01,"For Aarogya Essential only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+49,AAR01,"For Aarogya Essential only, Which of my payments are past due?",overdue,overdue,True,False,True
+50,AAR01,"For Aarogya Essential only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+51,AAR01,"For Aarogya Essential only, What is the total premium on my policies?",premium,premium,True,False,True
+52,AAR01,"For Aarogya Essential only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+53,AAR01,"For Aarogya Essential only, Give me a summary of my payments.",summary,summary,True,False,True
+54,AAR01,"For Aarogya Essential only, Show my full installment schedule.",schedule,schedule,True,False,True
+55,AAR01,"For Aarogya Essential only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+56,AAR01,"For Aarogya Essential only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+57,AAR01,"For Aarogya Essential only, Which installments have I only partly paid?",partial,partial,True,False,True
+58,AAR01,"For Aarogya Essential only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+59,AAR01,"For Aarogya Essential only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+60,AAR01,"For Aarogya Essential only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+61,AAR01,"For Aarogya Essential only, Do I get a discount for paying my premium in advance?",early_benefits,early_payment,False,True,True
+62,AAR01,"For Aarogya Essential only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+63,AAR01,"For Aarogya Essential only, Can I have my payment receipts?",receipts,receipts,True,False,True
+64,AAR01,"For Aarogya Essential only, Show my transaction history.",history,history,True,False,True
+65,AAR01,"For Aarogya Essential only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+66,AAR01,"For Aarogya Essential only, Did my last payment go through?",status,status,True,False,True
+67,AAR01,"For Aarogya Essential only, Are there any failed payments on my account?",failed,failed,True,False,True
+68,AAR01,"For Aarogya Essential only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+69,AAR01,"For Aarogya Essential only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+70,AAR01,"For Aarogya Essential only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+71,AAR01,"For Aarogya Essential only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+72,GBH05,"For Gambhir Raksha only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+73,GBH05,"For Gambhir Raksha only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+74,GBH05,"For Gambhir Raksha only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+75,GBH05,"For Gambhir Raksha only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+76,GBH05,"For Gambhir Raksha only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+77,GBH05,"For Gambhir Raksha only, What is my outstanding balance?",balance,balance,True,False,True
+78,GBH05,"For Gambhir Raksha only, What do I need to pay today?",due_now,due_now,True,False,True
+79,GBH05,"For Gambhir Raksha only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+80,GBH05,"For Gambhir Raksha only, Which of my payments are past due?",overdue,overdue,True,False,True
+81,GBH05,"For Gambhir Raksha only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+82,GBH05,"For Gambhir Raksha only, What is the total premium on my policies?",premium,premium,True,False,True
+83,GBH05,"For Gambhir Raksha only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+84,GBH05,"For Gambhir Raksha only, Give me a summary of my payments.",summary,summary,True,False,True
+85,GBH05,"For Gambhir Raksha only, Show my full installment schedule.",schedule,schedule,True,False,True
+86,GBH05,"For Gambhir Raksha only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+87,GBH05,"For Gambhir Raksha only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+88,GBH05,"For Gambhir Raksha only, Which installments have I only partly paid?",partial,partial,True,False,True
+89,GBH05,"For Gambhir Raksha only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+90,GBH05,"For Gambhir Raksha only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+91,GBH05,"For Gambhir Raksha only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+92,GBH05,"For Gambhir Raksha only, Do I get a discount for paying my premium in advance?",early_benefits,early_payment,False,True,True
+93,GBH05,"For Gambhir Raksha only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+94,GBH05,"For Gambhir Raksha only, Can I have my payment receipts?",receipts,receipts,True,False,True
+95,GBH05,"For Gambhir Raksha only, Show my transaction history.",history,history,True,False,True
+96,GBH05,"For Gambhir Raksha only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+97,GBH05,"For Gambhir Raksha only, Did my last payment go through?",status,status,True,False,True
+98,GBH05,"For Gambhir Raksha only, Are there any failed payments on my account?",failed,failed,True,False,True
+99,GBH05,"For Gambhir Raksha only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+100,GBH05,"For Gambhir Raksha only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+101,GBH05,"For Gambhir Raksha only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+102,GBH05,"For Gambhir Raksha only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+103,GRP09,"For Karmachari Group Cover only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+104,GRP09,"For Karmachari Group Cover only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+105,GRP09,"For Karmachari Group Cover only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+106,GRP09,"For Karmachari Group Cover only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+107,GRP09,"For Karmachari Group Cover only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+108,GRP09,"For Karmachari Group Cover only, What is my outstanding balance?",balance,balance,True,False,True
+109,GRP09,"For Karmachari Group Cover only, What do I need to pay today?",due_now,due_now,True,False,True
+110,GRP09,"For Karmachari Group Cover only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+111,GRP09,"For Karmachari Group Cover only, Which of my payments are past due?",overdue,overdue,True,False,True
+112,GRP09,"For Karmachari Group Cover only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+113,GRP09,"For Karmachari Group Cover only, What is the total premium on my policies?",premium,premium,True,False,True
+114,GRP09,"For Karmachari Group Cover only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+115,GRP09,"For Karmachari Group Cover only, Give me a summary of my payments.",summary,summary,True,False,True
+116,GRP09,"For Karmachari Group Cover only, Show my full installment schedule.",schedule,schedule,True,False,True
+117,GRP09,"For Karmachari Group Cover only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+118,GRP09,"For Karmachari Group Cover only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+119,GRP09,"For Karmachari Group Cover only, Which installments have I only partly paid?",partial,partial,True,False,True
+120,GRP09,"For Karmachari Group Cover only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+121,GRP09,"For Karmachari Group Cover only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+122,GRP09,"For Karmachari Group Cover only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+123,GRP09,"For Karmachari Group Cover only, Do I get a discount for paying my premium in advance?",early_benefits,early_payment,False,True,True
+124,GRP09,"For Karmachari Group Cover only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+125,GRP09,"For Karmachari Group Cover only, Can I have my payment receipts?",receipts,receipts,True,False,True
+126,GRP09,"For Karmachari Group Cover only, Show my transaction history.",history,history,True,False,True
+127,GRP09,"For Karmachari Group Cover only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+128,GRP09,"For Karmachari Group Cover only, Did my last payment go through?",status,status,True,False,True
+129,GRP09,"For Karmachari Group Cover only, Are there any failed payments on my account?",failed,failed,True,False,True
+130,GRP09,"For Karmachari Group Cover only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+131,GRP09,"For Karmachari Group Cover only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+132,GRP09,"For Karmachari Group Cover only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+133,GRP09,"For Karmachari Group Cover only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+134,KUT02,"For Kutumb Shield only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+135,KUT02,"For Kutumb Shield only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+136,KUT02,"For Kutumb Shield only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+137,KUT02,"For Kutumb Shield only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+138,KUT02,"For Kutumb Shield only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+139,KUT02,"For Kutumb Shield only, What is my outstanding balance?",balance,balance,True,False,True
+140,KUT02,"For Kutumb Shield only, What do I need to pay today?",due_now,due_now,True,False,True
+141,KUT02,"For Kutumb Shield only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+142,KUT02,"For Kutumb Shield only, Which of my payments are past due?",overdue,overdue,True,False,True
+143,KUT02,"For Kutumb Shield only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+144,KUT02,"For Kutumb Shield only, What is the total premium on my policies?",premium,premium,True,False,True
+145,KUT02,"For Kutumb Shield only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+146,KUT02,"For Kutumb Shield only, Give me a summary of my payments.",summary,summary,True,False,True
+147,KUT02,"For Kutumb Shield only, Show my full installment schedule.",schedule,schedule,True,False,True
+148,KUT02,"For Kutumb Shield only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+149,KUT02,"For Kutumb Shield only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+150,KUT02,"For Kutumb Shield only, Which installments have I only partly paid?",partial,partial,True,False,True
+151,KUT02,"For Kutumb Shield only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+152,KUT02,"For Kutumb Shield only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+153,KUT02,"For Kutumb Shield only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+154,KUT02,"For Kutumb Shield only, Do I get a discount for paying my premium in advance?",early_benefits,early_benefits,True,True,True
+155,KUT02,"For Kutumb Shield only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+156,KUT02,"For Kutumb Shield only, Can I have my payment receipts?",receipts,receipts,True,False,True
+157,KUT02,"For Kutumb Shield only, Show my transaction history.",history,history,True,False,True
+158,KUT02,"For Kutumb Shield only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+159,KUT02,"For Kutumb Shield only, Did my last payment go through?",status,status,True,False,True
+160,KUT02,"For Kutumb Shield only, Are there any failed payments on my account?",failed,failed,True,False,True
+161,KUT02,"For Kutumb Shield only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+162,KUT02,"For Kutumb Shield only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+163,KUT02,"For Kutumb Shield only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+164,KUT02,"For Kutumb Shield only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+165,MAT04,"For Matri Suraksha only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+166,MAT04,"For Matri Suraksha only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+167,MAT04,"For Matri Suraksha only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+168,MAT04,"For Matri Suraksha only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+169,MAT04,"For Matri Suraksha only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+170,MAT04,"For Matri Suraksha only, What is my outstanding balance?",balance,balance,True,False,True
+171,MAT04,"For Matri Suraksha only, What do I need to pay today?",due_now,due_now,True,False,True
+172,MAT04,"For Matri Suraksha only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+173,MAT04,"For Matri Suraksha only, Which of my payments are past due?",overdue,overdue,True,False,True
+174,MAT04,"For Matri Suraksha only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+175,MAT04,"For Matri Suraksha only, What is the total premium on my policies?",premium,premium,True,False,True
+176,MAT04,"For Matri Suraksha only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+177,MAT04,"For Matri Suraksha only, Give me a summary of my payments.",summary,summary,True,False,True
+178,MAT04,"For Matri Suraksha only, Show my full installment schedule.",schedule,schedule,True,False,True
+179,MAT04,"For Matri Suraksha only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+180,MAT04,"For Matri Suraksha only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+181,MAT04,"For Matri Suraksha only, Which installments have I only partly paid?",partial,partial,True,False,True
+182,MAT04,"For Matri Suraksha only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+183,MAT04,"For Matri Suraksha only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+184,MAT04,"For Matri Suraksha only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+185,MAT04,"For Matri Suraksha only, Do I get a discount for paying my premium in advance?",early_benefits,ValueError,False,True,True
+186,MAT04,"For Matri Suraksha only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+187,MAT04,"For Matri Suraksha only, Can I have my payment receipts?",receipts,receipts,True,False,True
+188,MAT04,"For Matri Suraksha only, Show my transaction history.",history,history,True,False,True
+189,MAT04,"For Matri Suraksha only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+190,MAT04,"For Matri Suraksha only, Did my last payment go through?",status,status,True,False,True
+191,MAT04,"For Matri Suraksha only, Are there any failed payments on my account?",failed,failed,True,False,True
+192,MAT04,"For Matri Suraksha only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+193,MAT04,"For Matri Suraksha only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+194,MAT04,"For Matri Suraksha only, How much have I paid and what balance is left?",summary,summary,True,True,True
+195,MAT04,"For Matri Suraksha only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+196,MDH07,"For Madhumeh Plus only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+197,MDH07,"For Madhumeh Plus only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+198,MDH07,"For Madhumeh Plus only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+199,MDH07,"For Madhumeh Plus only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+200,MDH07,"For Madhumeh Plus only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+201,MDH07,"For Madhumeh Plus only, What is my outstanding balance?",balance,balance,True,False,True
+202,MDH07,"For Madhumeh Plus only, What do I need to pay today?",due_now,due_now,True,False,True
+203,MDH07,"For Madhumeh Plus only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+204,MDH07,"For Madhumeh Plus only, Which of my payments are past due?",overdue,overdue,True,False,True
+205,MDH07,"For Madhumeh Plus only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+206,MDH07,"For Madhumeh Plus only, What is the total premium on my policies?",premium,premium,True,False,True
+207,MDH07,"For Madhumeh Plus only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+208,MDH07,"For Madhumeh Plus only, Give me a summary of my payments.",summary,summary,True,False,True
+209,MDH07,"For Madhumeh Plus only, Show my full installment schedule.",schedule,schedule,True,False,True
+210,MDH07,"For Madhumeh Plus only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+211,MDH07,"For Madhumeh Plus only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+212,MDH07,"For Madhumeh Plus only, Which installments have I only partly paid?",partial,partial,True,False,True
+213,MDH07,"For Madhumeh Plus only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+214,MDH07,"For Madhumeh Plus only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+215,MDH07,"For Madhumeh Plus only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+216,MDH07,"For Madhumeh Plus only, Do I get a discount for paying my premium in advance?",early_benefits,ValueError,False,True,True
+217,MDH07,"For Madhumeh Plus only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+218,MDH07,"For Madhumeh Plus only, Can I have my payment receipts?",receipts,receipts,True,False,True
+219,MDH07,"For Madhumeh Plus only, Show my transaction history.",history,history,True,False,True
+220,MDH07,"For Madhumeh Plus only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+221,MDH07,"For Madhumeh Plus only, Did my last payment go through?",status,status,True,False,True
+222,MDH07,"For Madhumeh Plus only, Are there any failed payments on my account?",failed,failed,True,False,True
+223,MDH07,"For Madhumeh Plus only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+224,MDH07,"For Madhumeh Plus only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+225,MDH07,"For Madhumeh Plus only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+226,MDH07,"For Madhumeh Plus only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+227,NAR08,"For Nari Samman only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+228,NAR08,"For Nari Samman only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+229,NAR08,"For Nari Samman only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+230,NAR08,"For Nari Samman only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+231,NAR08,"For Nari Samman only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+232,NAR08,"For Nari Samman only, What is my outstanding balance?",balance,balance,True,False,True
+233,NAR08,"For Nari Samman only, What do I need to pay today?",due_now,due_now,True,False,True
+234,NAR08,"For Nari Samman only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+235,NAR08,"For Nari Samman only, Which of my payments are past due?",overdue,overdue,True,False,True
+236,NAR08,"For Nari Samman only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+237,NAR08,"For Nari Samman only, What is the total premium on my policies?",premium,premium,True,False,True
+238,NAR08,"For Nari Samman only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+239,NAR08,"For Nari Samman only, Give me a summary of my payments.",summary,summary,True,False,True
+240,NAR08,"For Nari Samman only, Show my full installment schedule.",schedule,schedule,True,False,True
+241,NAR08,"For Nari Samman only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+242,NAR08,"For Nari Samman only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+243,NAR08,"For Nari Samman only, Which installments have I only partly paid?",partial,partial,True,False,True
+244,NAR08,"For Nari Samman only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+245,NAR08,"For Nari Samman only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+246,NAR08,"For Nari Samman only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+247,NAR08,"For Nari Samman only, Do I get a discount for paying my premium in advance?",early_benefits,ValueError,False,True,True
+248,NAR08,"For Nari Samman only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+249,NAR08,"For Nari Samman only, Can I have my payment receipts?",receipts,receipts,True,False,True
+250,NAR08,"For Nari Samman only, Show my transaction history.",history,history,True,False,True
+251,NAR08,"For Nari Samman only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+252,NAR08,"For Nari Samman only, Did my last payment go through?",status,status,True,False,True
+253,NAR08,"For Nari Samman only, Are there any failed payments on my account?",failed,failed,True,False,True
+254,NAR08,"For Nari Samman only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+255,NAR08,"For Nari Samman only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+256,NAR08,"For Nari Samman only, How much have I paid and what balance is left?",summary,summary,True,True,True
+257,NAR08,"For Nari Samman only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+258,PRM10,"For Sampoorna Premier only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+259,PRM10,"For Sampoorna Premier only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+260,PRM10,"For Sampoorna Premier only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+261,PRM10,"For Sampoorna Premier only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+262,PRM10,"For Sampoorna Premier only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+263,PRM10,"For Sampoorna Premier only, What is my outstanding balance?",balance,balance,True,False,True
+264,PRM10,"For Sampoorna Premier only, What do I need to pay today?",due_now,due_now,True,False,True
+265,PRM10,"For Sampoorna Premier only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+266,PRM10,"For Sampoorna Premier only, Which of my payments are past due?",overdue,overdue,True,False,True
+267,PRM10,"For Sampoorna Premier only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+268,PRM10,"For Sampoorna Premier only, What is the total premium on my policies?",premium,premium,True,False,True
+269,PRM10,"For Sampoorna Premier only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+270,PRM10,"For Sampoorna Premier only, Give me a summary of my payments.",summary,summary,True,False,True
+271,PRM10,"For Sampoorna Premier only, Show my full installment schedule.",schedule,schedule,True,False,True
+272,PRM10,"For Sampoorna Premier only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+273,PRM10,"For Sampoorna Premier only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+274,PRM10,"For Sampoorna Premier only, Which installments have I only partly paid?",partial,partial,True,False,True
+275,PRM10,"For Sampoorna Premier only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+276,PRM10,"For Sampoorna Premier only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+277,PRM10,"For Sampoorna Premier only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+278,PRM10,"For Sampoorna Premier only, Do I get a discount for paying my premium in advance?",early_benefits,early_payment,False,True,True
+279,PRM10,"For Sampoorna Premier only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+280,PRM10,"For Sampoorna Premier only, Can I have my payment receipts?",receipts,receipts,True,False,True
+281,PRM10,"For Sampoorna Premier only, Show my transaction history.",history,history,True,False,True
+282,PRM10,"For Sampoorna Premier only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+283,PRM10,"For Sampoorna Premier only, Did my last payment go through?",status,status,True,False,True
+284,PRM10,"For Sampoorna Premier only, Are there any failed payments on my account?",failed,failed,True,False,True
+285,PRM10,"For Sampoorna Premier only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+286,PRM10,"For Sampoorna Premier only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+287,PRM10,"For Sampoorna Premier only, How much have I paid and what balance is left?",summary,summary,True,True,True
+288,PRM10,"For Sampoorna Premier only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+289,SUP06,"For Uchcha Top-Up only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+290,SUP06,"For Uchcha Top-Up only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+291,SUP06,"For Uchcha Top-Up only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+292,SUP06,"For Uchcha Top-Up only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+293,SUP06,"For Uchcha Top-Up only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+294,SUP06,"For Uchcha Top-Up only, What is my outstanding balance?",balance,balance,True,False,True
+295,SUP06,"For Uchcha Top-Up only, What do I need to pay today?",due_now,due_now,True,False,True
+296,SUP06,"For Uchcha Top-Up only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+297,SUP06,"For Uchcha Top-Up only, Which of my payments are past due?",overdue,overdue,True,False,True
+298,SUP06,"For Uchcha Top-Up only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+299,SUP06,"For Uchcha Top-Up only, What is the total premium on my policies?",premium,premium,True,False,True
+300,SUP06,"For Uchcha Top-Up only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+301,SUP06,"For Uchcha Top-Up only, Give me a summary of my payments.",summary,summary,True,False,True
+302,SUP06,"For Uchcha Top-Up only, Show my full installment schedule.",schedule,schedule,True,False,True
+303,SUP06,"For Uchcha Top-Up only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+304,SUP06,"For Uchcha Top-Up only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+305,SUP06,"For Uchcha Top-Up only, Which installments have I only partly paid?",partial,partial,True,False,True
+306,SUP06,"For Uchcha Top-Up only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+307,SUP06,"For Uchcha Top-Up only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+308,SUP06,"For Uchcha Top-Up only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+309,SUP06,"For Uchcha Top-Up only, Do I get a discount for paying my premium in advance?",early_benefits,ValueError,False,True,True
+310,SUP06,"For Uchcha Top-Up only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+311,SUP06,"For Uchcha Top-Up only, Can I have my payment receipts?",receipts,receipts,True,False,True
+312,SUP06,"For Uchcha Top-Up only, Show my transaction history.",history,history,True,False,True
+313,SUP06,"For Uchcha Top-Up only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+314,SUP06,"For Uchcha Top-Up only, Did my last payment go through?",status,status,True,False,True
+315,SUP06,"For Uchcha Top-Up only, Are there any failed payments on my account?",failed,failed,True,False,True
+316,SUP06,"For Uchcha Top-Up only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+317,SUP06,"For Uchcha Top-Up only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+318,SUP06,"For Uchcha Top-Up only, How much have I paid and what balance is left?",summary,ValueError,False,True,True
+319,SUP06,"For Uchcha Top-Up only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
+320,VAR03,"For Varishtha Care only, How many installments are remaining for these policies?",remaining_count,remaining_count,True,False,True
+321,VAR03,"For Varishtha Care only, Any EMIs still left to pay on my policies?",remaining_count,remaining_count,True,False,True
+322,VAR03,"For Varishtha Care only, How many instalments have I paid in full?",paid_count,paid_count,True,False,True
+323,VAR03,"For Varishtha Care only, How many installments are there in my plan in total?",total_count,total_count,True,False,True
+324,VAR03,"For Varishtha Care only, How much have I paid in premiums so far?",paid_total,paid_total,True,False,True
+325,VAR03,"For Varishtha Care only, What is my outstanding balance?",balance,balance,True,False,True
+326,VAR03,"For Varishtha Care only, What do I need to pay today?",due_now,due_now,True,False,True
+327,VAR03,"For Varishtha Care only, When is my next installment and how much is it?",next_due,next_due,True,False,True
+328,VAR03,"For Varishtha Care only, Which of my payments are past due?",overdue,overdue,True,False,True
+329,VAR03,"For Varishtha Care only, How many instalments have I missed?",overdue_count,overdue_count,True,False,True
+330,VAR03,"For Varishtha Care only, What is the total premium on my policies?",premium,premium,True,False,True
+331,VAR03,"For Varishtha Care only, How frequently do I pay my premiums?",frequency,frequency,True,False,True
+332,VAR03,"For Varishtha Care only, Give me a summary of my payments.",summary,summary,True,False,True
+333,VAR03,"For Varishtha Care only, Show my full installment schedule.",schedule,schedule,True,False,True
+334,VAR03,"For Varishtha Care only, List the instalments I have already paid.",paid_list,paid_list,True,False,True
+335,VAR03,"For Varishtha Care only, Show just my unpaid installments.",unpaid_list,unpaid_list,True,False,True
+336,VAR03,"For Varishtha Care only, Which installments have I only partly paid?",partial,partial,True,False,True
+337,VAR03,"For Varishtha Care only, Can I pay my installment early?",early_payment,early_payment,True,False,True
+338,VAR03,"For Varishtha Care only, Can I pay my installment early for the policies I purchased?",early_payment,early_payment,True,False,True
+339,VAR03,"For Varishtha Care only, Do I have to pay my next instalment before its due date?",early_timing,early_timing,True,False,True
+340,VAR03,"For Varishtha Care only, Do I get a discount for paying my premium in advance?",early_benefits,ValueError,False,True,True
+341,VAR03,"For Varishtha Care only, How do I pay my pending instalments?",payment_help,payment_help,True,False,True
+342,VAR03,"For Varishtha Care only, Can I have my payment receipts?",receipts,receipts,True,False,True
+343,VAR03,"For Varishtha Care only, Show my transaction history.",history,history,True,False,True
+344,VAR03,"For Varishtha Care only, When and how much was my last successful payment?",last_payment,last_payment,True,False,True
+345,VAR03,"For Varishtha Care only, Did my last payment go through?",status,status,True,False,True
+346,VAR03,"For Varishtha Care only, Are there any failed payments on my account?",failed,failed,True,False,True
+347,VAR03,"For Varishtha Care only, Have I paid all my premiums in full?",remaining_count,remaining_count,True,False,True
+348,VAR03,"For Varishtha Care only, How many installments have I paid and how many are left?",progress,progress,True,False,True
+349,VAR03,"For Varishtha Care only, How much have I paid and what balance is left?",summary,summary,True,True,True
+350,VAR03,"For Varishtha Care only, Which of my transactions are pending confirmation?",pending_transactions,pending_transactions,True,False,True
