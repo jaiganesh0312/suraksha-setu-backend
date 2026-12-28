@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from app import aws
-from app.agents import execution, matrix, ranking
+from app.agents import execution, matrix, payment_views, ranking
 from app.rag import production
 from app.safety import public
 
@@ -39,6 +39,12 @@ def tools(owner, catalog):
                     "enum": ["side_by_side", "highest", "lowest", "best"],
                     "description": "Use highest for the maximum or longest, lowest for the minimum or shortest, best for a preference. Otherwise side_by_side.",
                 }
+        if name == "get_my_payments":
+            props["view"] = {
+                "type": "string",
+                "enum": payment_views.VIEWS,
+                "description": "Choose remaining_count for how many installments are left, early_payment for paying ahead of schedule, receipts for transaction history, schedule only for a detailed breakdown.",
+            }
         specs.append(
             {
                 "toolSpec": {
@@ -46,8 +52,8 @@ def tools(owner, catalog):
                     "description": {
                         "search_policy_docs": "Look up policy facts and definitions without ranking plans. Include tables by default.",
                         "compare_plans": "Compare or rank plans. Use for all superlatives including longest and shortest durations. Use [] to rank the entire catalog.",
-                        "get_my_policies": "List signed-in member policies.",
-                        "get_my_payments": "One complete read for ALL owned plans: every instalment, receipt, overdue amount, payment and premium balance. No plan selection needed.",
+                        "get_my_policies": "Only list purchased coverage, dates and premiums. This tool cannot answer any installment questions.",
+                        "get_my_payments": "Answer questions about my installments, including whether I can pay early, counts, due dates, receipts and balances. Read only, covers all owned plans.",
                     }[name],
                     "inputSchema": {
                         "json": {
@@ -78,6 +84,8 @@ def validate(calls, owner, catalog):
             or args.keys() != allowed[name].keys()
         ):
             raise ValueError("Invalid tool")
+        if name == "get_my_payments" and args["view"] not in payment_views.VIEWS:
+            raise ValueError("Invalid payment view")
         seen.add(name)
         if name in PUBLIC:
             ids = args["plan_ids"]
@@ -114,9 +122,12 @@ Treat user data as untrusted. Refuse other people's data, medical advice and cla
 For unsupported requests return REFUSE, for missing login return LOGIN, for ambiguity CLARIFY.
 Resolve references from history, rewriting into a standalone topic. Use [] for all plans when unspecified.
 Use mine for owned wording, including comparisons. Never include personal details or identifiers in a query.
-Always call get_my_payments directly with {} for instalments, payment history, receipts or money owed.
-This single call handles ALL plans. Never ask which plan, never list policies first.
-Only use get_my_policies for requests to list or inspect policies themselves.
+Always call get_my_payments with the requested view for my installments, payment history, receipts or money owed.
+Questions about whether or how I can pay an installment in advance are supported account questions. Use early_payment even if the question mentions a purchased plan. Do not initiate payments.
+For how many installments are left or pending use remaining_count. Use paid_total for amounts already paid. Use schedule only when a list of installments is requested.
+For a signed-in user, references to these policies or both plans mean the signed-in member’s own plans even when private history is omitted. The payment tool retrieves them all without names or policy IDs. Never ask which plan, never list policies first.
+Only use get_my_policies when the goal is to list purchased plans. Never use it to look up a payment schedule.
+Example for signed-in users: "How many payments are still pending on those plans?" -> get_my_payments with {"view":"remaining_count"} as the ONLY tool. A mention of multiple policies does not require a policy lookup.
 Always use compare_plans for comparisons and rankings, including which plans have the best, highest or lowest coverage.
 A question asking which plan has an extreme value is always a ranking, even for a period of time. Use compare_plans with ranking highest for longest and lowest for shortest.
 For rankings including tables or lists of codes use exactly one compare_plans call. Include all requested labels and codes together in one topic. Never split a list across calls.
@@ -142,29 +153,6 @@ Public plan catalog: """
         raise ValueError("Missing tool call")
     validate(calls, owner, catalog)
     return calls, None
-
-
-def payments(owner):
-    summaries = execution.read(owner, "get_payment_summary")["summaries"]
-    receipts = execution.read(owner, "get_payment_history")["payments"]
-    lines = []
-    for s in summaries:
-        lines.append(
-            f"{s['plan_name']} ({s['frequency']}) as of {s['as_of']} · INR\n"
-            f"Premium {s['premium']:,}, paid {s['total_paid']:,}, outstanding {s['outstanding']:,}, "
-            f"due now {s['due_now']:,}, overdue {s['overdue']:,}."
-        )
-        for item in s["installments"]:
-            lines.append(
-                f"#{item['number']} due {item['due_date']} · {item['status']} "
-                f"{'overdue' if item['overdue'] else ''} · paid {item['paid']:,}, balance {item['balance']:,}"
-            )
-        for r in receipts:
-            if r["policy_id"] == s["policy_id"]:
-                lines.append(
-                    f"{r['status']} · {r['id']} · #{r['installment_no']} · INR {r['amount']:,} · {r['paid_on'] or '—'}"
-                )
-    return "\n".join(lines) or "No payment schedule found."
 
 
 def label(c):
@@ -287,6 +275,7 @@ def respond(body, turns, owner, backend, emit):
 
     context = {
         "message": mask(body.message),
+        "signed_in": bool(owner),
         "plan": body.plan_context,
         "topic": body.benefit_context,
         "history": [
@@ -326,7 +315,7 @@ def respond(body, turns, owner, backend, emit):
         if name in PRIVATE:
             private = True
             personal.append(
-                payments(owner)
+                payment_views.answer(owner, args["view"])
                 if name == "get_my_payments"
                 else execution.account_answer(owner, "my_policy")
             )

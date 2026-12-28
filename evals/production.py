@@ -5,6 +5,7 @@ import json
 import time
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path
 from statistics import mean
 from types import SimpleNamespace
@@ -34,6 +35,7 @@ def payment_fixture(owner, name):
             "payments": [
                 {
                     "policy_id": owner,
+                    "plan_name": owner,
                     "installment_no": 1,
                     "id": f"receipt-{owner}",
                     "amount": 700,
@@ -50,7 +52,11 @@ def payment_fixture(owner, name):
                 "policy_id": owner,
                 "plan_name": owner,
                 "frequency": "half-yearly",
-                "as_of": "2026-09-01",
+                "as_of": date(2026, 9, 1),
+                "total_installments": 2,
+                "remaining_installments": 1,
+                "paid_installments": 1,
+                "next_due_date": None,
                 "premium": 1400,
                 "total_paid": 700,
                 "outstanding": 700,
@@ -59,7 +65,8 @@ def payment_fixture(owner, name):
                 "installments": [
                     {
                         "number": 1,
-                        "due_date": "2026-01-01",
+                        "due_date": date(2026, 1, 1),
+                        "amount": 700,
                         "paid": 700,
                         "balance": 0,
                         "status": "paid",
@@ -67,7 +74,8 @@ def payment_fixture(owner, name):
                     },
                     {
                         "number": 2,
-                        "due_date": "2026-07-01",
+                        "due_date": date(2026, 7, 1),
+                        "amount": 700,
                         "paid": 0,
                         "balance": 700,
                         "status": "pending",
@@ -131,18 +139,18 @@ def evaluate(accounts_only, policies_only, retrieval_only, trace):
     with patch.object(converse.execution, "read", side_effect=payment_fixture) as read:
         for i, code in enumerate([] if policies_only else codes):
             read.reset_mock()
-            question = [
-                "Which instalments are overdue?",
-                "Can I have my receipts?",
-                "How much have I paid so far?",
-            ][i % 3]
+            question, expected = [
+                ("Which instalments are overdue?", "₹700 is overdue on installment 2"),
+                ("Can I have my receipts?", f"receipt-{code}"),
+                ("How much have I paid so far?", "paid ₹700"),
+                ("How many installments are left?", "1 installment remaining"),
+                ("Can I pay my installment early?", "₹700 due now"),
+            ][i % 5]
             reply = ask(question, code)
             metrics["payment_accuracy"].append(
                 reply.path == "payment"
-                and all(
-                    t in reply.answer
-                    for t in ("overdue 700", "paid 700", f"receipt-{code}")
-                )
+                and expected in reply.answer
+                and (i % 5 == 1 or "receipt-" not in reply.answer)
             )
             other = codes[i - 1]
             read.reset_mock()
