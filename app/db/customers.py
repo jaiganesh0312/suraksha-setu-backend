@@ -72,9 +72,7 @@ def seed(conn):
         for plan in json.loads((DATA / "plans.json").read_text()):
             cur.execute(
                 """INSERT INTO plans (id,name,si,base,rules)
-                   VALUES (%s,%s,%s,%s,%s)
-                   ON CONFLICT (id) DO UPDATE
-                   SET name=EXCLUDED.name, si=EXCLUDED.si, base=EXCLUDED.base, rules=EXCLUDED.rules""",
+                   VALUES (%s,%s,%s,%s,%s) ON CONFLICT (id) DO NOTHING""",
                 (
                     plan.pop("id"),
                     plan.pop("name"),

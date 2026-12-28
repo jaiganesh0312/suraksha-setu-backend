@@ -527,20 +527,10 @@ def branch(intent, text, owner, backend):
         path = "payment" if intent in ("history", "summary") else intent
         return ChatResponse(status="answered", path=path, answer=answer)
     if intent == "owned_coverage":
-        doc_paths = documents.catalog()
-        owned_catalog = {
-            **catalog(),
-            **{
-                documents.names_for(path, code)[0]: (code, "1.0")
-                for code, path in doc_paths.items()
-            },
-        }
         try:
-            question, scope = execution.owned_question(owner, text, owned_catalog)
+            question, scope = execution.owned_question(owner, text, catalog())
         except ClarificationRequired as exc:
             return ChatResponse(status="clarification", answer=str(exc))
-        if scope[0] in doc_paths:
-            return document_answer(question, [(doc_paths[scope[0]], question)], backend)
         return policy_answer(question, backend, expected=scope)
     if intent == "ticket":
         ticket = TicketReceipt.model_validate(escalation.submit(owner, text))
