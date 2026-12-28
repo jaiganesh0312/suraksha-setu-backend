@@ -25,11 +25,15 @@ class PolicyInput(BaseModel):
 
 
 class ClaimInput(PolicyInput):
-    claim_id: str | None = Field(default=None, pattern=r"^CLM[0-9]{4,12}$")
+    claim_id: str | None = Field(
+        default=None, pattern=r"^CLM(?:[0-9]{4,12}|-[a-fA-F0-9]{32})$"
+    )
 
 
 class SummaryInput(PolicyInput):
-    policy_id: str | None = Field(default=None, pattern=r"^POL[0-9]{4,12}$")
+    policy_id: str | None = Field(
+        default=None, pattern=r"^POL(?:[0-9]{4,12}|[a-fA-F0-9]{32})$"
+    )
 
 
 class HistoryInput(SummaryInput):
@@ -134,28 +138,24 @@ async def call_tool(name, arguments):
         return error("Customer service unavailable.")
 
 
+def transport_security(settings):
+    hosts = list(settings.mcp_allowed_hosts)
+    origins = list(settings.mcp_allowed_origins)
+    if settings.deployment_environment in ("development", "test"):
+        local = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+        hosts.extend(local)
+        origins.extend("http://" + host for host in local)
+    return TransportSecuritySettings(allowed_hosts=hosts, allowed_origins=origins)
+
+
 @asynccontextmanager
 async def lifespan(app):
-    settings = auth.AuthSettings()
     manager = StreamableHTTPSessionManager(
         server,
         stateless=True,
         json_response=True,
         max_request_body_size=16384,
-        security_settings=TransportSecuritySettings(
-            allowed_hosts=[
-                *settings.mcp_allowed_hosts,
-                "127.0.0.1:*",
-                "localhost:*",
-                "[::1]:*",
-            ],
-            allowed_origins=[
-                *settings.mcp_allowed_origins,
-                "http://127.0.0.1:*",
-                "http://localhost:*",
-                "http://[::1]:*",
-            ],
-        ),
+        security_settings=transport_security(auth.AuthSettings()),
     )
     async with manager.run():
         app.state.mcp = manager

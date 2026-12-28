@@ -15,7 +15,14 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_va
 from app.api import auth
 from app.api.auth import DB, AuthSettings, accounts_only, digest
 
-router = APIRouter(prefix="/auth/email", dependencies=[Depends(accounts_only)])
+
+def email_only(request: Request):
+    if not AuthSettings().email_auth_enabled:
+        raise HTTPException(404, "Email login is disabled.")
+    accounts_only(request)
+
+
+router = APIRouter(prefix="/auth/email", dependencies=[Depends(email_only)])
 
 
 class MailSettings(AuthSettings):
@@ -105,7 +112,7 @@ def limit_requests(request: Request, body: Address) -> Address:
     )
     # Commit both counters before SMTP, or roll both back on a throttle.
     # A blocked address cannot drain the shared bucket and vice versa.
-    with auth.connect() as conn:
+    with auth.transaction() as conn:
         conn.execute(
             "DELETE FROM otp_limits WHERE window_start <= now()-interval '10 minutes'"
         )
@@ -130,28 +137,39 @@ def limit_requests(request: Request, body: Address) -> Address:
 
 
 @router.post("/otp", status_code=202)
-def issue(body: Annotated[Address, Depends(limit_requests)], conn: DB):
+def issue(body: Annotated[Address, Depends(limit_requests)]):
     code = f"{secrets.randbelow(1000000):06d}"
     salt = secrets.token_bytes(16)
-    conn.execute(
-        "DELETE FROM email_challenges WHERE issued_at < clock_timestamp()-interval '5 minutes'"
-    )
-    issued = conn.execute(
-        """INSERT INTO email_challenges(email,salt,code_hash,environment) VALUES(%s,%s,%s,%s)
-        ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,code_hash=excluded.code_hash,
-        attempts=5,issued_at=clock_timestamp(),environment=excluded.environment
-        WHERE email_challenges.issued_at<=clock_timestamp()-interval '60 seconds'
-        RETURNING attempts""",
-        (
-            body.email,
-            salt,
-            fingerprint(code, salt),
-            AuthSettings().deployment_environment,
-        ),
-    ).fetchone()
-    if not issued:
-        raise HTTPException(429, "Wait one minute before requesting another code.")
-    deliver(body.email, code)
+    hashed = fingerprint(code, salt)
+    with auth.transaction() as conn:
+        conn.execute(
+            "DELETE FROM email_challenges WHERE issued_at < clock_timestamp()-interval '5 minutes'"
+        )
+        issued = conn.execute(
+            """INSERT INTO email_challenges(email,salt,code_hash,environment) VALUES(%s,%s,%s,%s)
+            ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,code_hash=excluded.code_hash,
+            attempts=5,issued_at=clock_timestamp(),environment=excluded.environment
+            WHERE email_challenges.issued_at<=clock_timestamp()-interval '60 seconds'
+            RETURNING attempts""",
+            (
+                body.email,
+                salt,
+                hashed,
+                AuthSettings().deployment_environment,
+            ),
+        ).fetchone()
+        if not issued:
+            raise HTTPException(429, "Wait one minute before requesting another code.")
+    try:
+        deliver(body.email, code)
+    except Exception:
+        # Only invalidate this attempt. A newer challenge may already exist.
+        with auth.transaction() as conn:
+            conn.execute(
+                "DELETE FROM email_challenges WHERE email=%s AND salt=%s",
+                (body.email, salt),
+            )
+        raise
     return {"expires_in": 300}
 
 

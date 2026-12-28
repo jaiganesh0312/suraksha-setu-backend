@@ -3,6 +3,7 @@
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -15,7 +16,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 
-from app.api.auth import DB, Owner, accounts_only
+from app.api.auth import SessionOwner, accounts_only, transaction
 from app.db.payments import COUNTS, today
 from app.rag import documents
 from app.rag.revisions import revision
@@ -70,13 +71,17 @@ def payment_method(payment):
     return label if payment["method"] else f"{label} (customer reported)"
 
 
+_font_lock = Lock()
+
+
 def register_fonts():
     config = DocumentSettings()
-    for face in ("DejaVuSans", "DejaVuSans-Bold"):
-        if face not in pdfmetrics.getRegisteredFontNames():
-            pdfmetrics.registerFont(
-                TTFont(face, str(config.font_dir / (face + ".ttf")))
-            )
+    with _font_lock:
+        for face in ("DejaVuSans", "DejaVuSans-Bold"):
+            if face not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(
+                    TTFont(face, str(config.font_dir / (face + ".ttf")))
+                )
     return config
 
 
@@ -185,36 +190,68 @@ def render(row, payment=None):
                 ("Generated", today().strftime("%d %b %Y")),
             ]
         )
+    pages = [[]]
     y = 561
-    for label, value in fields:
+    spacing = 24 if payment else 36
+    for position, (label, value) in enumerate(fields):
         value = " ".join((value or "Not recorded").split())
-        text(label, left, y, 9, muted)
-        # Wrap long names and unbroken identifiers without truncating them.
+        lines = []
         line = ""
         for char in value:
             if page.stringWidth(line + char, "DejaVuSans", 10) > right - 185:
-                text(line, 185, y)
-                y -= 13
+                lines.append(line)
                 line = ""
             line += char
-        text(line, 185, y)
-        rule(y - 9)
-        y -= 24 if payment else 36
-    text("Issuer: " + config.issuer, left, 120, 9, ink, True)
-    if config.gstin:
-        text("GSTIN: " + config.gstin, left, 103, 9, muted)
-    text(
-        "Payment acknowledgment only. This is not a tax invoice."
-        if payment
-        else "Read the enrolled policy wording for benefits, limits, exclusions and conditions.",
-        left,
-        84,
-        9,
-        muted,
-    )
-    rule(64)
-    text("SurakshaSetu", left, 43, 9, ink, True)
-    text("Electronic document   /   1 of 1", right, 43, 9, muted, False, True)
+        lines.append(line)
+        # Keep the final policy and billing rows together on a continuation page.
+        reserve = 3 * spacing if position == len(fields) - 4 else 0
+        if y - 13 * (len(lines) - 1) - reserve < 150 and pages[-1]:
+            pages.append([])
+            y = 704
+        for index, line in enumerate(lines):
+            if y < 150:
+                pages.append([])
+                y = 704
+            last = index == len(lines) - 1
+            pages[-1].append(
+                (label if index == 0 or not pages[-1] else "", line, y, last)
+            )
+            y -= spacing if last else 13
+
+    for number, rows in enumerate(pages, 1):
+        if number > 1:
+            page.showPage()
+            page.drawImage(str(logo), left - 5, 764, width=52, height=52, mask="auto")
+            text("SurakshaSetu", 94, 784, 18, ink, True)
+            text(title + " continued", left, 739, 15, ink, True)
+        for label, line, y, last in rows:
+            text(label, left, y, 9, muted)
+            text(line, 185, y)
+            if last:
+                rule(y - 9)
+        text("Issuer: " + config.issuer, left, 120, 9, ink, True)
+        if config.gstin:
+            text("GSTIN: " + config.gstin, left, 103, 9, muted)
+        text(
+            "Payment acknowledgment only. This is not a tax invoice."
+            if payment
+            else "Read the enrolled policy wording for benefits, limits, exclusions and conditions.",
+            left,
+            84,
+            9,
+            muted,
+        )
+        rule(64)
+        text("SurakshaSetu", left, 43, 9, ink, True)
+        text(
+            f"Electronic document   /   {number} of {len(pages)}",
+            right,
+            43,
+            9,
+            muted,
+            False,
+            True,
+        )
     page.save()
     return output.getvalue()
 
@@ -223,11 +260,10 @@ def render(row, payment=None):
 def download(
     kind: Literal["certificate", "wording", "receipt"],
     record_id: str,
-    conn: DB,
-    customer: Owner,
+    customer: SessionOwner,
 ):
     payment = None
-    with conn.cursor(row_factory=dict_row) as cur:
+    with transaction() as conn, conn.cursor(row_factory=dict_row) as cur:
         if kind == "receipt":
             payment = cur.execute(
                 """

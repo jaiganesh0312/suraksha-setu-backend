@@ -10,7 +10,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from app.api.auth import router as customer_router
-from app.api.chat import router
+from app.api.body_limit import ClaimBodyLimit
+from app.api.chat import ChatSettings, router
 from app.api.chat_history import router as history_router
 from app.api.chat_runtime import DB_ERRORS, cache, chat_limiter, trace_chat
 from app.api.checkout import recover
@@ -20,9 +21,11 @@ from app.api.email_auth import router as email_router
 from app.api.member_documents import router as document_router
 from app.db.chat import purge_expired
 from app.db.policies import close_pool, connect
+from app.llm.router import Settings as ModelSettings
 from app.mcp_server.server import lifespan as mcp_lifespan
 from app.mcp_server.server import mcp_router
 from app.rag import documents
+from app.rag.settings import settings as retrieval
 
 
 async def sweep():
@@ -42,6 +45,11 @@ async def sweep():
 
 @asynccontextmanager
 async def lifespan(app):
+    if retrieval.documents_only and ChatSettings().enabled and ModelSettings().enabled:
+        logging.getLogger("uvicorn.error").info(
+            "Hosted document chat uses native tools, HNSW and uncached replies. "
+            "CHAT_REDIS_URL, CHAT_CACHE_NAMESPACE, CHAT_INTENT_MODEL_* and POLICY_HNSW apply only to legacy retrieval."
+        )
     await run_in_threadpool(documents.preload)
     app.state.chat_limiter = chat_limiter()
     async with mcp_lifespan(app):
@@ -118,20 +126,13 @@ async def invalid_input(request, exc):
 
 @app.middleware("http")
 async def private_responses(request, call_next):
-    if request.method == "POST" and request.url.path.startswith("/me/cases"):
-        length = request.headers.get("content-length", "")
-        if not length.isdecimal() or len(length) > 8 or int(length) > 13000000:
-            return JSONResponse(
-                {"detail": "Upload limit exceeded or length missing."},
-                status_code=413,
-                headers={"Cache-Control": "no-store"},
-            )
     response = await call_next(request)
     if request.url.path.startswith(("/auth/", "/me/", "/mcp", "/chat")):
         response.headers["Cache-Control"] = "no-store"
     return response
 
 
+app.add_middleware(ClaimBodyLimit)
 app.include_router(customer_router)
 app.include_router(claims_router)
 app.include_router(document_router)

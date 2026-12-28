@@ -1,7 +1,9 @@
 """Private attachments. Never expose a bucket URL or pass documents to a model."""
 
+import logging
 import subprocess
 from base64 import b64decode
+from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 from io import BytesIO
 from typing import Literal
@@ -108,6 +110,8 @@ def storage(operation, key, data=None):
                 ServerSideEncryption="AES256",
                 IfNoneMatch="*",
             )
+        elif operation == "delete":
+            client.delete_object(Bucket=bucket, Key=key)
         else:
             return client.get_object(Bucket=bucket, Key=key)["Body"].read(
                 3 * 1024**2 + 1
@@ -116,13 +120,46 @@ def storage(operation, key, data=None):
         raise HTTPException(503, "Private claim storage is unavailable.") from None
 
 
-def save(cur, claim, files):
+def discard(key):
+    try:
+        storage("delete", key)
+    except HTTPException:
+        logging.getLogger(__name__).error("Claim storage rollback failed")
+
+
+@contextmanager
+def staged(attachments):
+    """Keep uploads only after the enclosing caller commits its database work."""
+    files = decode(attachments)
     settings = Settings()
-    if not settings.claim_bucket and settings.deployment_environment not in {
-        "development",
-        "test",
-    }:
+    if (
+        files
+        and not settings.claim_bucket
+        and settings.deployment_environment not in {"development", "test"}
+    ):
         raise HTTPException(503, "Private claim storage is unavailable.")
+    prepared = {}
+    attached = False
+    with ExitStack() as cleanup:
+        for digest, (category, media, data) in files.items():
+            fid = uuid4().hex
+            key = "claims/" + fid if settings.claim_bucket else None
+            if key:
+                storage("put", key, data)
+                cleanup.callback(discard, key)
+            prepared[digest] = (fid, category, media, None if key else data, key)
+
+        def attach(cur, claim):
+            nonlocal attached
+            save(cur, claim, prepared)
+            attached = True
+
+        yield attach
+        if attached:
+            cleanup.pop_all()
+
+
+def save(cur, claim, files):
     if (
         cur.execute(
             "SELECT count(*) AS n FROM claim_files WHERE claim_id=%s", (claim,)
@@ -138,11 +175,7 @@ def save(cur, claim, files):
         (claim, list(files)),
     ).fetchone():
         raise HTTPException(422, "This document is already attached.")
-    for digest, (category, media, data) in files.items():
-        fid = uuid4().hex
-        key = "claims/" + fid if settings.claim_bucket else None
-        if key:
-            storage("put", key, data)
+    for digest, (fid, category, media, data, key) in files.items():
         cur.execute(
             """INSERT INTO claim_files(id,claim_id,category,media,digest,content,object_key) VALUES (%s,%s,%s,%s,%s,%s,%s)""",
             (fid, claim, category, media, digest, None if key else data, key),

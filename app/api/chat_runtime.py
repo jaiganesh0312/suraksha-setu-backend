@@ -81,9 +81,9 @@ async def trace_chat(request, call_next):
     if request.url.path != "/chat":
         return await call_next(request)
     request.state.trace = trace = Trace()
+    start = monotonic()
     try:
-        with trace.stage("total"):
-            response = await call_next(request)
+        response = await call_next(request)
     except Exception as exc:
         log.error(
             "chat request=%s failure=%s ms=%s",
@@ -93,9 +93,31 @@ async def trace_chat(request, call_next):
         )
         raise
     response.headers["X-Request-ID"] = trace.id
+    if response.headers.get("content-type", "").startswith("text/event-stream"):
+        iterator = response.body_iterator
+
+        async def measured():
+            try:
+                async for chunk in iterator:
+                    yield chunk
+            finally:
+                trace.duration("total", start)
+                report(trace, response)
+
+        response.body_iterator = measured()
+        response.headers["Server-Timing"] = (
+            f"headers;dur={(monotonic() - start) * 1000:.1f}"
+        )
+        return response
+    trace.duration("total", start)
     response.headers["Server-Timing"] = ", ".join(
         f"{k};dur={v}" for k, v in trace.stages.items()
     )
+    report(trace, response)
+    return response
+
+
+def report(trace, response):
     log.info(
         "chat request=%s status=%d path=%s cache=%s ai=%s outcome=%s citations=%d fallback=%s p95_ms=%s ms=%s",
         trace.id,
@@ -109,7 +131,6 @@ async def trace_chat(request, call_next):
         latency.observe(trace.stages["total"]),
         trace.stages,
     )
-    return response
 
 
 def allow_ai(credentials, settings, trace):

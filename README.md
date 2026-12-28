@@ -22,6 +22,14 @@ Member tools use the verified session and render account data locally. All
 hosted turns bypass the public response cache. Claims and ticket creation
 remain separate from the four hosted read tools.
 
+Hosted retrieval always uses its own HNSW index. The legacy settings
+`POLICY_HNSW`, `CHAT_REDIS_URL`, `CHAT_CACHE_NAMESPACE` and `CHAT_INTENT_MODEL_*`
+have no effect on hosted answers. The startup log identifies this mode.
+For claim storage, grant the service permission to read, write and delete
+objects under the private bucket's `claims/` prefix. Failed transactions
+attempt to remove staged uploads. Monitor rollback failures and reconcile
+orphan objects after outages or process crashes.
+
 Use PostgreSQL with pgvector 0.8+ and the existing database connection settings.
 The dry run reports missing Titan vectors. Set the call limit to the approved
 count before publishing. Each successful vector is cached locally. Throttling
@@ -586,7 +594,7 @@ The fixed fictional trials in evals.stability use three repetitions of five prom
 
 Run `uv run python -m evals.strictness` offline. The labeled fixtures separately measure valid paraphrases and calculations rejected by the extractive contract, incorrect claims rejected, and explicit abstention. These probes do not estimate a population error rate. Comparison rows carry plan IDs from the cited chunks. Location checks use the treatment site, with a limited domestic and overseas vocabulary. Unknown cases can require clarification.
 
-Normal generation traces in .diagnostics store redacted output blocks, usage and stop reason. The allowlist preserves source wording, selected policy terms and percentages, while masking unrecognized content. This is lossy and assumes public fictional policy inputs. It is not a general PII detector. Only fixed fictional diagnostics store prompts. Keep the directory private and outside Git.
+Set `LLM_DIAGNOSTICS_ENABLED=true` to enable local generation traces. The default is off. Each write retains up to `LLM_DIAGNOSTICS_MAX_FILES` (default 100) response files. Explicit evaluation checkpoints are separate. Traces in .diagnostics store redacted output blocks, usage and stop reason. The allowlist preserves source wording, selected policy terms and percentages, while masking unrecognized content. This is lossy and assumes public fictional policy inputs. It is not a general PII detector. Only fixed fictional diagnostics store prompts. Keep the directory private and outside Git.
 
 ### Structured numeric validation
 
@@ -626,7 +634,7 @@ Run `env -u SURAKSHA_DATABASE_URL uv run python -m evals.agents` with local Post
 
 ## Customer portal and Razorpay test mode
 
-Run `uv sync --locked`. For a fresh demo run `uv run python -m app.db.customers seed`. For a database that already has checkout and ticket tables, run `uv run python -m app.db.customers migrate` after applying the frequency migration below. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. For the local phone API use the mock inbox. The portal requires SMTP even in development.
+Run `uv sync --locked`. For a fresh demo run `uv run python -m app.db.customers seed`. For a database that already has checkout and ticket tables, run `uv run python -m app.db.customers migrate` after applying the frequency migration below. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. For the local phone API use the mock inbox. The portal requires `EMAIL_AUTH_ENABLED=true` and SMTP even in development. Mock phone access alone leaves email routes disabled.
 
 For Razorpay Standard Checkout in test mode configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Enable automatic payment capture and subscribe to both `payment.captured` and `order.paid` at `/webhooks/razorpay` through an HTTPS endpoint exposing only that path. Keep payment_link.paid enabled while legacy payment links remain outstanding. Keep the mock login server private. Use only fictional data and test keys with the sample catalog.
 
@@ -659,8 +667,8 @@ cooldown. Sessions expire after one hour idle or 24 hours from sign-in, whicheve
 comes first. The bearer token stays in an HTTP-only cookie in Next.js.
 
 For remote MCP access, add the intended host and HTTPS origin using JSON arrays
-`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. Keep the default loopback restrictions
-for local use. MCP tools require a verified member token.
+`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. Only development and test automatically allow loopback
+hosts and origins. Production requires explicit entries. MCP tools require a verified member token.
 
 ### Deployment checks
 

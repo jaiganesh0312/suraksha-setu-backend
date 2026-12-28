@@ -95,6 +95,14 @@ def test_stream_validation(monkeypatch):
 
 
 def test_hosted_sse(monkeypatch):
+    reports = []
+    monkeypatch.setattr(
+        chat.chat_runtime,
+        "report",
+        lambda trace, response: reports.append(
+            (trace.path, trace.outcome, trace.citations)
+        ),
+    )
     monkeypatch.setenv("LLM_ENABLED", "true")
     monkeypatch.setattr(chat.chat_runtime, "allow_ai", lambda *_: True)
     monkeypatch.setattr(chat.public, "redact", lambda x: x)
@@ -142,6 +150,9 @@ def test_hosted_sse(monkeypatch):
             headers={"accept": "text/event-stream"},
         )
         assert "event: delta" in response.text and "event: done" in response.text
+        assert len(reports) == 1
+        assert reports[0][0] != "error"
+        assert reports[0][1:] == ("answered", 1)
 
 
 def test_comparison_isolates_plan_evidence(monkeypatch):

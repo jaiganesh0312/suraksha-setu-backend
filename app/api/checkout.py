@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api import auth
 from app.api.auth import DB, AuthSettings, Owner, accounts_only
+from app.api.body_limit import bounded
 from app.api.reconciliation import OPEN, RECENT, Customer, key_hash, probe, reconcile
 from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
@@ -388,7 +389,7 @@ def verify_checkout(body: Confirmation, conn: DB, customer: Owner):
 
 @router.post("/webhooks/razorpay")
 async def webhook(request: Request):
-    raw = await request.body()
+    raw = await bounded(request, 1024 * 1024)
     return await run_in_threadpool(
         process_webhook, raw, request.headers.get("x-razorpay-signature", "")
     )

@@ -2,6 +2,7 @@
 
 import hashlib
 import secrets
+from contextlib import contextmanager
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -90,6 +91,8 @@ def database():
     except psycopg.Error:
         raise HTTPException(503, "Customer service unavailable.") from None
 
+
+transaction = contextmanager(database)
 
 DB = Annotated[psycopg.Connection, Depends(database, scope="function")]
 
@@ -192,20 +195,44 @@ def owner(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ):
     if credentials:
+        args = (digest(credentials.credentials), AuthSettings().deployment_environment)
         row = conn.execute(
-            """UPDATE customer_sessions
-            SET expires_at=least(clock_timestamp()+interval '1 hour',created_at+interval '24 hours')
-            WHERE digest=%s AND environment=%s AND expires_at>clock_timestamp()
-              AND created_at>clock_timestamp()-interval '24 hours'
-            RETURNING customer_id""",
-            (digest(credentials.credentials), AuthSettings().deployment_environment),
+            """SELECT customer_id, expires_at < clock_timestamp()+interval '55 minutes'
+            FROM customer_sessions WHERE digest=%s AND environment=%s
+            AND expires_at>clock_timestamp() AND created_at>clock_timestamp()-interval '24 hours'""",
+            args,
         ).fetchone()
         if row:
+            if row[1]:
+                conn.execute(
+                    """WITH due AS (
+                    SELECT digest FROM customer_sessions WHERE digest=%s AND environment=%s
+                    AND expires_at>clock_timestamp() AND expires_at<created_at+interval '24 hours'
+                    FOR UPDATE SKIP LOCKED)
+                    UPDATE customer_sessions SET expires_at=least(clock_timestamp()+interval '1 hour',created_at+interval '24 hours')
+                    WHERE digest IN (SELECT digest FROM due)""",
+                    args,
+                )
             return row[0]
     raise HTTPException(401, "Sign in again.", headers={"WWW-Authenticate": "Bearer"})
 
 
 Owner = Annotated[str, Depends(owner)]
+
+
+def session_owner(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+):
+    """Release session verification before blocking non-database work."""
+    if credentials is None:
+        raise HTTPException(
+            401, "Sign in again.", headers={"WWW-Authenticate": "Bearer"}
+        )
+    with transaction() as conn:
+        return owner(conn, credentials)
+
+
+SessionOwner = Annotated[str, Depends(session_owner)]
 
 
 @router.get("/me/policy")

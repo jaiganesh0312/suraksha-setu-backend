@@ -5,7 +5,11 @@ import unicodedata
 
 from app.rag.chunk import product_pattern
 
-RECORD_ID = r"\b(?:cust|pol|clm|pay|tkt)[ -]?\d+\b"
+RECORD_ID = (
+    r"\b(?:(?:cust|pol|clm|pay|tkt)[ -]?\d+|(?:pol|clm-?)[a-f0-9]{32}"
+    r"|tkt[a-f0-9]{12}|(?:order|pay|plink)_[a-z0-9_]+"
+    r"|(?:ss-r-)?[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\b"
+)
 PII = re.compile(
     rf"{RECORD_ID}|[\w.+-]+@[\w.-]+|\b[A-Z]{{5}}\d{{4}}[A-Z]\b"
     r"|\b[A-Z]{4}0[A-Z0-9]{6}\b"
@@ -146,4 +150,5 @@ def detect_entities(text):
 
 
 def redact(text):
+    text = mask_local(text)
     return mask_entities(text, detect_entities(text))

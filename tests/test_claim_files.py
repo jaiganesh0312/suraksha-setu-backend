@@ -13,12 +13,23 @@ from app.api import claim_files as files
 def test_private_storage(monkeypatch):
     monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "production")
     monkeypatch.setenv("CLAIM_BUCKET", "")
-    with pytest.raises(HTTPException) as error:
-        files.save(None, "test", {})
+    monkeypatch.setattr(
+        files, "decode", lambda a: {"digest": ("Other", "image/png", b"x")}
+    )
+    with pytest.raises(HTTPException) as error, files.staged([Mock(data="bad")]):
+        pass
     assert error.value.status_code == 503
     monkeypatch.setenv("CLAIM_BUCKET", "private-demo")
     client = Mock()
     monkeypatch.setattr(files.boto3, "client", lambda *a, **kw: client)
+    monkeypatch.setattr(files, "save", Mock())
+    with pytest.raises(RuntimeError), files.staged([]) as attach:
+        attach(None, "claim")
+        raise RuntimeError("commit failed")
+    client.delete_object.assert_called_once_with(
+        Bucket="private-demo", Key=client.put_object.call_args.kwargs["Key"]
+    )
+    client.reset_mock()
     data = b"demo"
     obj = "claims/fixture"
     files.storage("put", obj, data)
@@ -51,3 +62,21 @@ def test_private_image_upload(fmt):
     )
     with pytest.raises(HTTPException):
         files.decode([upload, upload])
+
+
+def test_partial_upload_is_removed(monkeypatch):
+    monkeypatch.setenv("CLAIM_BUCKET", "private-demo")
+    monkeypatch.setattr(
+        files,
+        "decode",
+        lambda _: {digest: ("Other", "image/png", b"fixture") for digest in ("a", "b")},
+    )
+    client = Mock()
+    client.put_object.side_effect = [None, OSError("storage unavailable")]
+    monkeypatch.setattr(files.boto3, "client", lambda *args, **kwargs: client)
+    with pytest.raises(HTTPException) as error, files.staged([]):
+        pytest.fail("Database work must wait until uploads succeed")
+    assert error.value.status_code == 503
+    client.delete_object.assert_called_once_with(
+        Bucket="private-demo", Key=client.put_object.call_args_list[0].kwargs["Key"]
+    )

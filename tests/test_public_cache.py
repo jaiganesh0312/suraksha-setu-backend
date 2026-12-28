@@ -93,6 +93,7 @@ def workers():
             cache.close()
 
 
+@pytest.mark.usefixtures("markdown_catalog")
 def test_cross_worker_chat_and_private_bypass(workers, monkeypatch):
     first, second = workers
     message = "What is the room rent for Setu Family?"

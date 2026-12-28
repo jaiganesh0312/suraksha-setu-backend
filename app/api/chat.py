@@ -352,6 +352,26 @@ async def chat(
                             ("error", {"status": exc.status_code, "detail": exc.detail})
                         )
 
+                    except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+                        return
+                    except Exception as exc:  # noqa: BLE001 - SSE headers already sent
+                        trace = request.state.trace
+                        trace.outcome = "error"
+                        logging.getLogger(__name__).error(
+                            "chat stream request=%s failure=%s",
+                            trace.id,
+                            type(exc).__name__,
+                        )
+                        await send.send(
+                            (
+                                "error",
+                                {
+                                    "status": 500,
+                                    "detail": "Chat unavailable. Please try again.",
+                                },
+                            )
+                        )
+
             async with anyio.create_task_group() as group, receive:
                 group.start_soon(produce)
                 async for event, payload in receive:

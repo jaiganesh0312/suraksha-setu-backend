@@ -8,7 +8,7 @@ from .router import (
     Settings,
     Unavailable,
 )
-from .traces import record, redact
+from .traces import Diagnostics, record, redact
 
 
 class Bedrock:
@@ -47,6 +47,8 @@ class Bedrock:
             data = call("bedrock-runtime", "converse", **body)
         except ServiceUnavailable:
             raise Unavailable("Bedrock unavailable") from None
+        if type(self).trace is Bedrock.trace and not Diagnostics().enabled:
+            return data
         raw = [
             redact(block.get("text", ""))
             for block in data.get("output", {}).get("message", {}).get("content", [])

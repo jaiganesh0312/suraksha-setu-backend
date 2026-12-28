@@ -1425,6 +1425,7 @@ def test_portal_checkout(client, monkeypatch):
 
 
 def test_email_access(client, monkeypatch):
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "true")
     from app.api import email_auth
 
     http, _ = client
@@ -1694,6 +1695,7 @@ def test_public_catalog_uses_checkout_prices(client):
 
 
 def test_email_throttle_shared_proxy(client, monkeypatch):
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "true")
     from app.api import email_auth
 
     http, conn = client
@@ -1729,6 +1731,7 @@ def test_email_throttle_shared_proxy(client, monkeypatch):
 
 
 def test_email_throttle_across_trusted_ips(client, monkeypatch):
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "true")
     from app.api import email_auth
 
     http, conn = client
@@ -1754,6 +1757,7 @@ def test_email_throttle_across_trusted_ips(client, monkeypatch):
 def test_email_throttle_is_per_client_and_production_disables_demos(
     client, monkeypatch
 ):
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "true")
     from app.api import email_auth
 
     http, _ = client
@@ -1775,6 +1779,7 @@ def test_email_throttle_is_per_client_and_production_disables_demos(
         issue(4, {"X-Setu-Client": "192.0.2.10", "X-Setu-Proxy": "fixture"}).status_code
         == 202
     )
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "false")
     monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "production")
     assert (
         http.post("/auth/email/otp", json={"email": "user4@example.com"}).status_code
@@ -2556,6 +2561,9 @@ def test_claim_lifecycle(client, monkeypatch):
     act(finance, 8, "settle", 409, reference="TX-" + code)
     act(finance, 8, "settle", reference="TX-final")
     act(owner, 9, "grievance", note="Check transfer")
+    outcome = http.get(url, headers=owner).json()
+    assert "Reviewed" in outcome["note"]
+    assert "Check transfer" in outcome["events"][0]["note"]
     cid = post(
         "cases", owner, {**payload, "request_id": str(uuid4()), "billed": 200000}
     )["id"]
