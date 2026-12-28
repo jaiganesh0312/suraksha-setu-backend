@@ -391,7 +391,6 @@ def test_rank_scope(monkeypatch, direction, winner):
         for (code, (name, version)), quote in zip(plans.items(), quotes, strict=True)
     ]
     args = {
-        "measure": "other",
         "ranking": direction,
         "topic": "ambulance coverage",
         "plan_ids": [],
@@ -402,12 +401,18 @@ def test_rank_scope(monkeypatch, direction, winner):
     monkeypatch.setattr(
         production,
         "corpus",
-        lambda: SimpleNamespace(catalog=plans, exact_rows=lambda *a: []),
+        lambda: SimpleNamespace(catalog=plans, sections={}, exact_rows=lambda *a: []),
     )
     hits = [SimpleNamespace(chunk=c) for c in clauses]
     search = Mock(return_value=hits)
     monkeypatch.setattr(production, "search", search)
-    monkeypatch.setattr(ranking, "extract", lambda *a: quotes)
+    decision = {
+        "order": "max",
+        "rows": {
+            p: [0, "INR", q.split()[1]] for p, q in zip(plans, quotes, strict=True)
+        },
+    }
+    monkeypatch.setattr(ranking, "extract", lambda *a: decision)
     backend = Mock(redact=lambda text: text)
     output = []
     question = chat.Question(
@@ -425,60 +430,168 @@ def test_rank_scope(monkeypatch, direction, winner):
         converse.respond(question, [], None, backend, output.append)[0].status
         == "abstained"
     )
-    for invalid in (quotes[:-1], [*quotes[:2], "INR 20,000 per claim"]):
-        assert ranking.render(clauses, invalid, direction, converse.label) == ("", [])
+    groups = {c.plan_id: [c] for c in clauses}
+    decision["rows"]["C"] = [0, "INR", "20,000"]
+    answer, refs = ranking.render(groups, decision, direction, converse.label)
+    assert "20,000" not in answer and len(refs) == 2
+    decision["rows"].pop("C")
+    assert ranking.render(groups, decision, direction, converse.label) == ("", [])
 
 
-@pytest.mark.parametrize("measure", ["room_rent", "sum_insured", "both"])
-def test_schedule_ranking(monkeypatch, measure):
+@pytest.mark.parametrize(
+    "field",
+    ["Room rent limit", "Sum Insured options", "Pre-existing disease waiting period"],
+)
+def test_schedule_ranking(monkeypatch, field):
     from app.agents import ranking
     from app.rag.chunk import policy_scope
 
     with policy_scope(documents_only=True):
         data = production.corpus()
-    key = ranking.SCHEDULE_KEYS[measure]
-    hits = [data.children[data.exact_rows(key, [plan])[0]] for plan in data.catalog]
-    args = {
-        "measure": measure,
-        "topic": "coverage",
-        "ranking": "highest",
-        "plan_ids": [],
+    hits = [data.children[data.exact_rows(field, [p])[0]] for p in data.catalog]
+    groups = ranking.evidence(data, hits)
+    rows = {}
+    for hit in hits:
+        c = hit.chunk
+        value = c.text.split(" | ")[-1]
+        if field == "Room rent limit":
+            kind, token = (
+                ("unlimited", "")
+                if "no capping" in value
+                else ("percent", value.partition("%")[0])
+            )
+        elif field == "Sum Insured options":
+            kind, token = "INR", value.split()[1].rstrip(",")
+        else:
+            kind, token = "months", value.split()[0]
+        rows[c.plan_id] = [groups[c.plan_id].index(c), kind, token]
+
+    def response(name, payload):
+        return {
+            "stopReason": "tool_use",
+            "output": {
+                "message": {"content": [{"toolUse": {"name": name, "input": payload}}]}
+            },
+        }
+
+    classification = {
+        "GBH05": "unrelated" if field == "Room rent limit" else "general",
+        "SUP06": "reimbursable",
+        "GRP09": "general",
     }
-    calls = [{"name": "compare_plans", "input": args}]
-    converse.validate(calls, None, data.catalog)
-    monkeypatch.setattr(converse, "plan", lambda *a: (calls, None))
-    monkeypatch.setattr(production, "corpus", lambda: data)
-    search = Mock(return_value=hits)
-    monkeypatch.setattr(production, "search", search)
-    backend = Mock(redact=lambda text: text)
-    output = []
-    result, _ = converse.respond(
-        chat.Question(message="Which plan has the highest coverage?"),
-        [],
-        None,
-        backend,
-        output.append,
+    monkeypatch.setattr(
+        ranking.aws,
+        "call",
+        Mock(
+            side_effect=[
+                response("record_values", {"order": "max", "rows": rows}),
+                response("classify", classification),
+            ]
+        ),
     )
-    assert search.call_args.args[1] == key
-    assert result.answer == "".join(output)
-    assert len({c.plan_id for c in result.citations}) == 10
-    assert "No routine room reimbursement [Gambhir Raksha §1.1]" in result.answer
-    assert "deductible INR 500,000" in result.answer
-    lead = result.answer.partition("| Plan")[0]
-    if measure != "sum_insured":
-        assert "single private room" in lead
+    direction = "lowest" if field.startswith("Pre") else "highest"
+    decision = ranking.extract("model", field, direction, groups)
+    answer, refs = ranking.render(groups, decision, direction, converse.label)
+    assert len({c.plan_id for c in refs}) == 10
+    lead = answer.partition("| Plan")[0]
+    if field == "Room rent limit":
+        assert "single private room" in answer and "Gambhir Raksha §1.1" in answer
         assert all(
             name in lead
             for name in ("Nari Samman", "Sampoorna Premier", "Uchcha Top-Up")
         )
         assert "Gambhir Raksha" not in lead
-    if measure != "room_rent":
-        assert "INR 10,000,000 from [Sampoorna Premier §1]" in lead
-    clauses = [h.chunk for h in hits]
-    assert ranking.schedule(
-        data,
-        [*clauses[:-1], data.children[0].chunk],
-        measure,
-        "highest",
-        converse.label,
-    ) == ("", [])
+        assert "INR 500,000" in answer
+    elif field == "Sum Insured options":
+        assert "INR 10,000,000" in lead and "Sampoorna Premier" in lead
+    else:
+        assert "Karmachari Group Cover" in lead and "0 months" in lead
+
+
+def test_mixed_or_invented_ranking_values():
+    from app.agents import ranking
+
+    groups = {
+        k: [PolicyChunk(k, k, "1", "3", "New benefit", v, "source")]
+        for k, v in [("A", "60 days"), ("B", "10% of base")]
+    }
+    rows = {"A": [0, "days", "60"], "B": [0, "percent", "10"]}
+    result = {"rows": rows}
+    answer, _ = ranking.render(groups, result, "highest", converse.label)
+    assert "do not establish" in answer
+    for row in (
+        [0, "INR", "60"],
+        [1, "days", "60"],
+        [0, "days", "6"],
+        [-1, "unknown", ""],
+    ):
+        rows["A"] = row
+        answer, refs = ranking.render(groups, result, "highest", converse.label)
+        assert "Highest" not in answer and len(refs) == 1
+
+
+def test_new_benefit_duration_conversions_and_qualitative_terms():
+    from app.agents import ranking
+
+    groups = {
+        k: [PolicyChunk(k, k, "1", "8.7", "Future benefit", v, "source")]
+        for k, v in [
+            ("A", "2 years"),
+            ("B", "18 months"),
+            ("C", "Separate agreement required"),
+        ]
+    }
+    rows = {"A": [0, "years", "2"], "B": [0, "months", "18"], "C": [0, "terms", ""]}
+    result = {"rows": rows, "order": "min"}
+    answer, _ = ranking.render(groups, result, "best", converse.label)
+    assert "Lowest among 2" in answer and "[B §8.7]" in answer.splitlines()[0]
+    assert "Separate agreement required" in answer
+    assert (
+        "[A §8.7]"
+        in ranking.render(groups, result, "highest", converse.label)[0].splitlines()[0]
+    )
+
+
+def test_unseen_schedule_field_missing_model_selection():
+    from app.agents import ranking
+
+    groups = {
+        k: [
+            PolicyChunk(
+                k, k, "1", "1", "Schedule", "Item | Terms\nExample | " + v, "source"
+            )
+        ]
+        for k, v in [("A", "5% per day"), ("B", "1% per day"), ("C", "no capping")]
+    }
+    decision = {
+        "rows": {
+            "A": [0, "percent", "5"],
+            "B": [0, "percent", "1"],
+            "C": [-1, "unknown", ""],
+        }
+    }
+    answer, _ = ranking.render(groups, decision, "highest", converse.label)
+    assert "[C §1]" in answer.splitlines()[0]
+
+
+def test_same_currency_different_time_bases_and_attached_exceptions():
+    from app.agents import ranking
+
+    groups = {
+        p: [
+            PolicyChunk(
+                p,
+                p,
+                "1",
+                "3.7",
+                "Example",
+                f"INR 100 per {unit}. Prior approval required. Conditions for Example. More text.",
+                "source",
+            )
+        ]
+        for p, unit in [("A", "day"), ("B", "Policy Year")]
+    }
+    decision = {"rows": {p: [0, "INR", "100"] for p in groups}}
+    answer, _ = ranking.render(groups, decision, "highest", converse.label)
+    assert "do not establish" in answer
+    assert "Prior approval required" in answer
