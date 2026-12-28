@@ -70,13 +70,18 @@ def payment_method(payment):
     return label if payment["method"] else f"{label} (customer reported)"
 
 
-def render(row, payment=None):
+def register_fonts():
     config = DocumentSettings()
     for face in ("DejaVuSans", "DejaVuSans-Bold"):
         if face not in pdfmetrics.getRegisteredFontNames():
             pdfmetrics.registerFont(
                 TTFont(face, str(config.font_dir / (face + ".ttf")))
             )
+    return config
+
+
+def render(row, payment=None):
+    config = register_fonts()
     output = BytesIO()
     page = Canvas(output, pagesize=A4)
     title = "Payment receipt" if payment else "Policy certificate"

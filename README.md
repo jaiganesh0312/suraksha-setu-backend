@@ -826,3 +826,7 @@ Run `uv sync --locked` and `uv run python -m app.db.customers migrate` before de
 Install DejaVu Sans regular and bold (Debian package `fonts-dejavu-core`) or set `DOCUMENT_FONT_DIR` to the folder containing DejaVuSans.ttf and DejaVuSans-Bold.ttf. Set `DOCUMENT_ISSUER` and, if appropriate, `DOCUMENT_GSTIN` to verified issuer details. The default issuer is the fictional insurer in the ten demo wordings. A receipt is a payment acknowledgment, not a tax invoice.
 
 All downloads require the member session. Use `GET /me/documents/certificate/{policy_id}`, `GET /me/documents/wording/{policy_id}` or `GET /me/documents/receipt/{payment_id}`. Certificate and receipt details reflect the current member profile. The original PDF must be in the registered catalog and match the enrolled plan ID, name and wording version. A missing or mismatched version returns 409. Retain original wordings when changing the catalog. The active catalog currently supports one version per plan.
+
+## Claim filing and staff review
+
+Use fictional records only. Install the locked dependencies, Poppler (`pdftotext`) and the fonts described under member documents. Run `uv run python -m app.db.customers migrate` before starting an existing development database. A fresh seed includes the tables. The portal and API must run together. See [the claims workflow](docs/claims.md) for role setup, storage, review and test instructions.

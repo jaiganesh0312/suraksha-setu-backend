@@ -59,3 +59,45 @@ ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS environment text;
 ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
 ALTER TABLE email_challenges ADD COLUMN IF NOT EXISTS environment text;
 ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS probe_until timestamptz;
+
+-- Staff assignments are provisioned only by a database administrator.
+CREATE TABLE IF NOT EXISTS claim_staff (
+    customer_id text PRIMARY KEY REFERENCES customers(id),
+    role text NOT NULL CHECK(role IN ('officer','senior','finance'))
+);
+CREATE TABLE IF NOT EXISTS claim_cases (
+    claim_id text PRIMARY KEY REFERENCES claims(id),
+    request_id uuid NOT NULL UNIQUE,
+    details jsonb NOT NULL,
+    revision integer NOT NULL DEFAULT 1,
+    senior_only boolean NOT NULL DEFAULT false,
+    reviewer text REFERENCES customers(id),
+    deductions jsonb NOT NULL DEFAULT '[]',
+    clause text,
+    settlement_ref text UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS claim_queue ON claim_cases(updated_at DESC,claim_id);
+CREATE TABLE IF NOT EXISTS claim_events (
+    claim_id text REFERENCES claim_cases(claim_id),
+    revision integer NOT NULL,
+    actor text NOT NULL REFERENCES customers(id),
+    action text NOT NULL,
+    status text NOT NULL,
+    note text NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (claim_id, revision)
+);
+CREATE TABLE IF NOT EXISTS claim_files (
+    id text PRIMARY KEY,
+    claim_id text NOT NULL REFERENCES claim_cases(claim_id),
+    category text NOT NULL,
+    digest text NOT NULL,
+    media text NOT NULL,
+    content bytea,
+    object_key text,
+    CHECK ((content IS NULL) <> (object_key IS NULL)),
+    UNIQUE(claim_id,digest)
+);
+CREATE INDEX IF NOT EXISTS claim_file_digest ON claim_files(digest);

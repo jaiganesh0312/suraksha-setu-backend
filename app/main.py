@@ -15,6 +15,7 @@ from app.api.chat_history import router as history_router
 from app.api.chat_runtime import DB_ERRORS, cache, chat_limiter, trace_chat
 from app.api.checkout import recover
 from app.api.checkout import router as checkout_router
+from app.api.claims import router as claims_router
 from app.api.email_auth import router as email_router
 from app.api.member_documents import router as document_router
 from app.db.chat import purge_expired
@@ -117,6 +118,14 @@ async def invalid_input(request, exc):
 
 @app.middleware("http")
 async def private_responses(request, call_next):
+    if request.method == "POST" and request.url.path.startswith("/me/cases"):
+        length = request.headers.get("content-length", "")
+        if not length.isdecimal() or len(length) > 8 or int(length) > 13000000:
+            return JSONResponse(
+                {"detail": "Upload limit exceeded or length missing."},
+                status_code=413,
+                headers={"Cache-Control": "no-store"},
+            )
     response = await call_next(request)
     if request.url.path.startswith(("/auth/", "/me/", "/mcp", "/chat")):
         response.headers["Cache-Control"] = "no-store"
@@ -124,6 +133,7 @@ async def private_responses(request, call_next):
 
 
 app.include_router(customer_router)
+app.include_router(claims_router)
 app.include_router(document_router)
 app.include_router(history_router)
 app.middleware("http")(trace_chat)

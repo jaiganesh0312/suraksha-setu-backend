@@ -2391,3 +2391,192 @@ def test_member_documents_all_ten(client, monkeypatch, tmp_path):
             http.get(f"/me/documents/receipt/{ref}", headers=owner).status_code == 404
         )
     assert len(numbers) == 10
+
+
+def test_claim_lifecycle(client, monkeypatch):
+    import base64
+    import json
+    from datetime import timedelta
+    from uuid import uuid4
+
+    from app.agents import ranking
+    from app.db.customers import DATA
+    from app.db.payments import today
+    from app.rag import documents
+
+    http, conn = client
+    monkeypatch.setenv("CLAIM_BUCKET", "")
+    monkeypatch.setenv("CLAIM_SENIOR_THRESHOLD", "200000")
+    monkeypatch.setenv("CLAIM_AI_ENABLED", "true")
+    monkeypatch.setenv("CHAT_MEMBER_AI_TURNS", "20")
+    owner, other, officer, senior, finance = [
+        login(client, "000000000" + str(i)) for i in range(1, 6)
+    ]
+    for i, role in enumerate(("officer", "senior", "finance"), 3):
+        conn.execute("INSERT INTO claim_staff VALUES (%s,%s)", (f"CUST000{i}", role))
+    assert http.get("/me/review/0", headers=owner).status_code == 403
+    assert http.get("/me/cases").status_code == 401
+
+    def post(path, h, body, expected=200):
+        res = http.post("/me/" + path, headers=h, json=body)
+        assert res.status_code == expected, (path, res.text)
+        return res.json()
+
+    catalog = documents.catalog()
+
+    def attachment(code):
+        return {
+            "category": "Claim form",
+            "data": base64.b64encode(catalog[code].read_bytes()).decode(),
+        }
+
+    def act(h, rev, a, expected=200, **kw):
+        return post(
+            "cases/" + cid + "/action",
+            h,
+            dict(revision=rev, action=a, **kw),
+            expected,
+        )
+
+    day = today()
+    plans = [
+        p
+        for p in json.loads((DATA / "document_plans.json").read_text())
+        if p["id"] in catalog
+    ]
+    assert len(plans) == 10
+    for plan in plans:
+        code = plan["id"]
+        conn.execute(
+            "INSERT INTO plans VALUES (%s,%s,%s,%s,'{}')",
+            (code, plan["name"], plan["si"], plan["base"]),
+        )
+        conn.execute(
+            """INSERT INTO policies(id,customer_id,plan_id,start_date,end_date,premium,status,wording_version)
+            VALUES (%s,'CUST0001',%s,%s,%s,4000,'active','1.2')""",
+            (
+                "fixture" + code,
+                code,
+                day - timedelta(days=15),
+                day + timedelta(days=340),
+            ),
+        )
+        payload = {
+            "policy_id": "fixture" + code,
+            "request_id": str(uuid4()),
+            "kind": "reimbursement",
+            "admission": "emergency",
+            "patient": "Private Patient",
+            "relationship": "Self",
+            "hospital": "Private Hospital",
+            "treatment": "Private treatment",
+            "admitted_on": str(day),
+            "discharged_on": str(day),
+            "billed": 10000,
+            "attachments": [attachment(code)],
+        }
+        cover = http.get("/me/claim-cover/fixture" + code, headers=owner).json()
+        assert cover["remaining"] == plan["si"] and "7.1" in cover["terms"]
+        post("cases", other, payload, 404)
+        cid = post("cases", owner, payload)["id"]
+        assert cid == post("cases", owner, payload)["id"]
+        url = "/me/cases/" + cid
+        assert http.get(url, headers=other).status_code == 404
+        assert http.get(url, headers=finance).status_code == 404
+
+        act(owner, 1, "approve", 403)
+        act(officer, 1, "review")
+        act(officer, 1, "reject", 409)
+        act(officer, 2, "reject", 422, note="Test", clause="bogus")
+        act(
+            officer,
+            2,
+            "approve",
+            clause="3.1",
+            note="Checked",
+            deductions=[{"reason": "Non-payable expense", "amount": 500}],
+        )
+        assert (
+            http.get("/me/claim-cover/fixture" + code, headers=owner).json()[
+                "remaining"
+            ]
+            == plan["si"] - 9500
+        )
+        assert http.get(url + "/letter/3", headers=owner).content.startswith(b"%PDF")
+        assert http.get(url + "/letter/3", headers=other).status_code == 404
+        act(finance, 3, "settle", 422)
+        act(finance, 3, "settle", reference="TX-" + code)
+        assert http.get(url + "/letter/4", headers=owner).content.startswith(b"%PDF")
+        act(owner, 4, "close")
+        assert http.get(url, headers=owner).json()["approved"] == 9500
+    post(
+        "cases",
+        owner,
+        {
+            **payload,
+            "request_id": str(uuid4()),
+            "attachments": [{"category": "Other", "data": "YWJj"}],
+        },
+        422,
+    )
+    cid = post(
+        "cases", owner, {**payload, "request_id": str(uuid4()), "kind": "cashless"}
+    )["id"]
+    url = "/me/cases/" + cid
+    assert http.get("/me/review/0", headers=officer).json()["items"][0]["id"] == cid
+    detail = http.get(url, headers=officer).json()
+    assert len(detail["flags"]) == 2
+    assert (
+        http.get(url + "/wording", headers=officer).content
+        == catalog[code].read_bytes()
+    )
+    assert http.get(url + "/wording", headers=other).status_code == 404
+    f = url + "/files/" + detail["files"][0]["id"]
+    assert http.get(f, headers=other).status_code == 404
+    assert http.get(f, headers=officer).content == catalog[code].read_bytes()
+
+    def ai(*args):
+        assert "Private" not in str(args) and cid not in str(args)
+        return {"cashless": ["Reports"]}
+
+    monkeypatch.setattr(ranking, "record", ai)
+    check = post("cases/" + cid + "/check", officer, {})
+    assert check["ai"] and "Reports" in check["missing"]
+    act(officer, 1, "review")
+    act(officer, 2, "request_info", note="Need reports")
+    act(
+        owner, 3, "respond", note="See report", attachments=[attachment(plans[0]["id"])]
+    )
+    act(officer, 4, "reject", note="Exclusion", clause="5.1")
+    assert http.get(url + "/letter/5", headers=owner).content.startswith(b"%PDF")
+    act(owner, 5, "appeal", note="Reconsider")
+    assert http.get(url, headers=officer).status_code == 404
+    act(senior, 6, "review")
+    act(senior, 7, "approve", clause="3.1", note="Reviewed")
+    act(finance, 8, "settle", 409, reference="TX-" + code)
+    act(finance, 8, "settle", reference="TX-final")
+    act(owner, 9, "grievance", note="Check transfer")
+    cid = post(
+        "cases", owner, {**payload, "request_id": str(uuid4()), "billed": 200000}
+    )["id"]
+    assert http.get("/me/cases/" + cid, headers=officer).status_code == 404
+    act(senior, 1, "review")
+    act(
+        senior,
+        2,
+        "approve",
+        422,
+        note="Bad deduction",
+        clause="3.1",
+        deductions=[{"amount": 200001, "reason": "Excess"}],
+    )
+    act(senior, 2, "request_info", note="Provide itemisation")
+    act(owner, 3, "respond", note="See original")
+    act(senior, 4, "reject", clause="5.1", note="Example")
+    cid = url.rsplit("/", 1)[-1]
+    assert (
+        conn.execute(
+            "SELECT count(*) FROM tickets WHERE reference=%s", (cid,)
+        ).fetchone()[0]
+        == 1
+    )
