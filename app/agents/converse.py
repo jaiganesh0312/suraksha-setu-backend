@@ -34,6 +34,11 @@ def tools(owner, catalog):
             if name == "search_policy_docs":
                 props["include_tables"] = {"type": "boolean"}
             else:
+                props["measure"] = {
+                    "type": "string",
+                    "enum": ["room_rent", "sum_insured", "both", "other"],
+                    "description": "Rank rent or room eligibility as room_rent, annual cover or sum insured as sum_insured, a mix of both as both. Use other for all other benefits or side-by-side comparisons.",
+                }
                 props["ranking"] = {
                     "type": "string",
                     "enum": ["side_by_side", "highest", "lowest", "best"],
@@ -94,7 +99,10 @@ def validate(calls, owner, catalog):
                 )
                 or (
                     name == "compare_plans"
-                    and args["ranking"] not in allowed[name]["ranking"]["enum"]
+                    and any(
+                        args[k] not in allowed[name][k]["enum"]
+                        for k in ("ranking", "measure")
+                    )
                 )
                 or type(args.get("include_tables", True)) is not bool
             ):
@@ -119,6 +127,8 @@ This single call handles ALL plans. Never ask which plan, never list policies fi
 Only use get_my_policies for requests to list or inspect policies themselves.
 Always use compare_plans for comparisons and rankings, including which plans have the best, highest or lowest coverage.
 For a new catalog ranking ignore earlier plans, use plan_ids [] unless the current question explicitly restricts scope.
+Interpret misspellings. Rent means room rent. When a question mentions rent together with insured amounts, always select measure both even if the wording is garbled.
+Annual coverage means the base sum insured unless a specific benefit is named.
 Use just the benefit name and measure as ranking topic. Preserve the requested direction in ranking. Use search_policy_docs for published terms, prices and directories.
 Retain all public document codes, units and qualifiers in the standalone question.
 Include tables unless the user explicitly excludes them. If an input value is masked,
@@ -345,6 +355,12 @@ def respond(body, turns, owner, backend, emit):
                 ), True
             ids = [i for i in ids if i != "mine"] + [p["plan_id"] for p in owned]
         query = search_query(context["message"], mask(args[PUBLIC[name]]), data, ids)
+        measure = (
+            args.get("measure", "other")
+            if args.get("ranking") != "side_by_side"
+            else "other"
+        )
+        query = ranking.SCHEDULE_KEYS.get(measure, query)
         questions.append(query)
         comparison = name == "compare_plans"
         compare |= comparison
@@ -362,6 +378,7 @@ def respond(body, turns, owner, backend, emit):
                 primary.setdefault(hit.chunk.plan_id, hit.chunk)
             rank = (
                 args["ranking"],
+                measure,
                 query,
                 list(primary.values()),
                 set(ids or data.catalog),
@@ -374,10 +391,15 @@ def respond(body, turns, owner, backend, emit):
     answer = ""
     sources = []
     if rank:
-        direction, topic, clauses, expected = rank
+        direction, measure, topic, clauses, expected = rank
         if {c.plan_id for c in clauses} == expected and len(expected) > 1:
-            quotes = ranking.extract(backend.synthesis_model, topic, clauses)
-            answer, sources = ranking.render(clauses, quotes, direction, label)
+            if measure in ranking.SCHEDULE_KEYS:
+                answer, sources = ranking.schedule(
+                    data, clauses, measure, direction, label
+                )
+            else:
+                quotes = ranking.extract(backend.synthesis_model, topic, clauses)
+                answer, sources = ranking.render(clauses, quotes, direction, label)
             if answer:
                 emit(answer)
     elif evidence:

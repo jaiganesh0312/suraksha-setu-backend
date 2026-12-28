@@ -390,7 +390,12 @@ def test_rank_scope(monkeypatch, direction, winner):
         )
         for (code, (name, version)), quote in zip(plans.items(), quotes, strict=True)
     ]
-    args = {"ranking": direction, "topic": "ambulance coverage", "plan_ids": []}
+    args = {
+        "measure": "other",
+        "ranking": direction,
+        "topic": "ambulance coverage",
+        "plan_ids": [],
+    }
     calls = [{"name": "compare_plans", "input": args}]
     converse.validate(calls, None, plans)
     monkeypatch.setattr(converse, "plan", lambda *a: (calls, None))
@@ -422,3 +427,58 @@ def test_rank_scope(monkeypatch, direction, winner):
     )
     for invalid in (quotes[:-1], [*quotes[:2], "INR 20,000 per claim"]):
         assert ranking.render(clauses, invalid, direction, converse.label) == ("", [])
+
+
+@pytest.mark.parametrize("measure", ["room_rent", "sum_insured", "both"])
+def test_schedule_ranking(monkeypatch, measure):
+    from app.agents import ranking
+    from app.rag.chunk import policy_scope
+
+    with policy_scope(documents_only=True):
+        data = production.corpus()
+    key = ranking.SCHEDULE_KEYS[measure]
+    hits = [data.children[data.exact_rows(key, [plan])[0]] for plan in data.catalog]
+    args = {
+        "measure": measure,
+        "topic": "coverage",
+        "ranking": "highest",
+        "plan_ids": [],
+    }
+    calls = [{"name": "compare_plans", "input": args}]
+    converse.validate(calls, None, data.catalog)
+    monkeypatch.setattr(converse, "plan", lambda *a: (calls, None))
+    monkeypatch.setattr(production, "corpus", lambda: data)
+    search = Mock(return_value=hits)
+    monkeypatch.setattr(production, "search", search)
+    backend = Mock(redact=lambda text: text)
+    output = []
+    result, _ = converse.respond(
+        chat.Question(message="Which plan has the highest coverage?"),
+        [],
+        None,
+        backend,
+        output.append,
+    )
+    assert search.call_args.args[1] == key
+    assert result.answer == "".join(output)
+    assert len({c.plan_id for c in result.citations}) == 10
+    assert "No routine room reimbursement [Gambhir Raksha §1.1]" in result.answer
+    assert "deductible INR 500,000" in result.answer
+    lead = result.answer.partition("| Plan")[0]
+    if measure != "sum_insured":
+        assert "single private room" in lead
+        assert all(
+            name in lead
+            for name in ("Nari Samman", "Sampoorna Premier", "Uchcha Top-Up")
+        )
+        assert "Gambhir Raksha" not in lead
+    if measure != "room_rent":
+        assert "INR 10,000,000 from [Sampoorna Premier §1]" in lead
+    clauses = [h.chunk for h in hits]
+    assert ranking.schedule(
+        data,
+        [*clauses[:-1], data.children[0].chunk],
+        measure,
+        "highest",
+        converse.label,
+    ) == ("", [])
