@@ -9,12 +9,18 @@ from threading import Lock
 
 import psycopg
 from psycopg_pool import ConnectionPool
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.rag.chunk import PolicyChunk, load_chunks
 from app.rag.embed import CACHE, MODEL, key, validate
 from app.rag.settings import settings
 
 SOCKET = Path.home() / ".local/share/suraksha-setu"
+
+
+class _DatabaseSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    suraksha_database_url: str | None = None
 
 
 _pool = None
@@ -37,8 +43,12 @@ def connect():
     global _pool
     with _pool_lock:
         if _pool is None:
-            dsn = os.getenv("SURAKSHA_DATABASE_URL") or psycopg.conninfo.make_conninfo(
-                host=str(SOCKET), dbname="suraksha_setu"
+            dsn = (
+                os.getenv("SURAKSHA_DATABASE_URL")
+                or _DatabaseSettings().suraksha_database_url
+                or psycopg.conninfo.make_conninfo(
+                    host=str(SOCKET), dbname="suraksha_setu"
+                )
             )
             _pool = ConnectionPool(
                 dsn,
