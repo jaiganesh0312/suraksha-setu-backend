@@ -52,6 +52,30 @@ To repeat the paid evaluation with public per-case diagnostics, run
 `uv run python -m evals.production --live --trace .diagnostics/fresh.jsonl`
 using a new path. Add `--retrieval-only` to skip account and synthesis probes.
 
+## Exact table evidence
+
+The cell audit verifies the requested procedure and insured amount, premium
+zone, age and insured amount, or hospital ID and both requested attributes
+against the original chunk text. It excludes table headers from row matches.
+The CSV records cell ranks for all 29 annexure questions. Blank cell ranks
+denote non-table questions.
+
+| Evidence in retrieved chunks | Top 1 | Top 5 | Top 10 |
+| --- | ---: | ---: | ---: |
+| Previous retriever replay | 16/29 | 20/29 | 20/29 |
+| Updated live run | 22/29 | 29/29 | 29/29 |
+| Subsequent local refinement on the same saved hits | 29/29 | 29/29 | 29/29 |
+
+After the live run, a local step began matching explicit numeric row and
+column coordinates inside already ranked tables. It only reorders chunks
+within the same plan, version and section. The generator receives the selected
+value with the numeric row key masked. Ambiguous matches leave the original
+ranking intact. The last row above is an offline replay. It does not measure
+a new Bedrock call or the accuracy of generated prose.
+
+Run `uv run python -m evals.table_cells .diagnostics/fresh.jsonl` to check
+a saved trace and add `--refine` to replay local selection on the same hits.
+
 ## Earlier aggregate-only run
 
 The local PostgreSQL publication contains 2,559 Titan v2 child vectors for ten

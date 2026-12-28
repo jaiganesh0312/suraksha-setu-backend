@@ -230,6 +230,9 @@ def evaluate(accounts_only, policies_only, retrieval_only, trace):
                 False,
                 backend.rerank_region,
             )
+            hits, _ = production.focus_tables(
+                hits, public.mask_local(public.normalize(row["question"]))
+            )
         except (IndexError, KeyError, ValueError, OSError, TypeError) as exc:
             print(type(exc).__name__, flush=True)
             detail["error"] = type(exc).__name__

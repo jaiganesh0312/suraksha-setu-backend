@@ -320,3 +320,45 @@ def test_readiness_distinct_from_liveness(monkeypatch):
         assert client.get("/health").status_code == 200
         response = client.get("/ready")
         assert response.status_code == 503 and "private" not in response.text
+
+
+def test_numeric_matrix_keeps_private_coordinate_local():
+    from dataclasses import replace
+
+    first = corpus().children[0].chunk
+
+    def matrix(area, part, amount):
+        return replace(
+            first,
+            part=part,
+            text=f"Area {area}\nYears | INR 100 | INR 200\n47 | 15 | {amount}",
+        )
+
+    data = production.Corpus(
+        [SimpleNamespace(chunks=[matrix("East", 1, 21), matrix("West", 2, 32)])]
+    )
+    source = data.children
+    ranked, focused = production.focus_tables(source, "Area West years 47 for INR 200?")
+    assert ranked == source[::-1]
+    assert (
+        data.expand(ranked, focused)[0].text
+        == "Area West\nYears | INR 200\n[REDACTED] | 32"
+    )
+    assert "47" in source[1].chunk.text
+    for query in (
+        "years 47 INR 200",
+        "Area South years 47 INR 200",
+        "Area West years 47 INR 100 and INR 200",
+        "Area West years 4 INR 200",
+    ):
+        assert production.focus_tables(source, query) == (source, {})
+
+
+def test_cell_score_requires_correct_column_zone_and_identifier():
+    from evals.table_cells import evidence_values
+
+    table = "Zone A\nAge | INR 100 | INR 200\n20 | 40 | 99\n21 | 99 | 80"
+    assert list(evidence_values(table, "Zone A age 20 INR 100?")) == ["INR 40"]
+    assert not list(evidence_values(table, "Zone B age 20 INR 100?"))
+    directory = "Code | City | Speciality\nX-90 | East | Eye\nX-901 | West | ENT"
+    assert list(evidence_values(directory, "X-90, details")) == ["East; Eye"]

@@ -343,7 +343,10 @@ def respond(body, turns, owner, backend, emit):
             comparison,
             backend.rerank_region,
         )
-        evidence.extend(data.expand(hits))
+        hits, focused = production.focus_tables(
+            hits, public.mask_local(public.normalize(body.message))
+        )
+        evidence.extend(data.expand(hits, focused))
     answer = ""
     sources = []
     if evidence:

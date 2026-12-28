@@ -91,6 +91,63 @@ def ranked_children(ranked, exact, limit=10):
     return (head + [c for c in ranked if c not in selected])[:limit]
 
 
+def focus_tables(hits, local_message):
+    """Refine numeric matrix lookups locally, after hosted ranking.
+
+    Only swap candidates within a plan and section. A masked numeric coordinate
+    is never copied into the query or the focused evidence for the generator.
+    """
+    tokens = words(local_message)
+
+    def mentions(label):
+        phrase = words(label)
+        return any(tokens[i : i + len(phrase)] == phrase for i in range(len(tokens)))
+
+    slots = defaultdict(list)
+    matches = defaultdict(list)
+    for pos, hit in enumerate(hits):
+        if hit.chunk_type != "table":
+            continue
+        c = hit.chunk
+        scope = (c.plan_id, c.version, c.section)
+        slots[scope].append(pos)
+        lines = c.text.splitlines()
+        start = next((i for i, line in enumerate(lines) if " | " in line), None)
+        if start is None:
+            continue
+        headers = lines[start].split(" | ")
+        columns = [i for i, h in enumerate(headers[1:], 1) if mentions(h)]
+        if len(columns) != 1:
+            continue
+        column = columns[0]
+        for line in lines[start + 1 :]:
+            row = line.split(" | ")
+            if len(row) != len(headers) or not row[0].isdecimal():
+                continue
+            if mentions(headers[0] + " " + row[0]):
+                context = lines[:start]
+                if context and not mentions(context[-1]):
+                    continue
+                focused = "\n".join(
+                    [
+                        *context,
+                        headers[0] + " | " + headers[column],
+                        "[REDACTED] | " + row[column],
+                    ]
+                )
+                matches[scope].append((pos, focused))
+    ordered = list(hits)
+    evidence = {}
+    for scope, choices in matches.items():
+        if len(choices) != 1:
+            continue
+        pos, text = choices[0]
+        first = slots[scope][0]
+        ordered[pos], ordered[first] = ordered[first], ordered[pos]
+        evidence[scope] = replace(hits[pos].chunk, text=text)
+    return ordered, evidence
+
+
 class Corpus:
     def __init__(self, indices):
         self.children = []
@@ -161,7 +218,7 @@ class Corpus:
                 return sorted(matches)
         return []
 
-    def expand(self, hits):
+    def expand(self, hits, focused=None):
         result = {}
         for hit in hits:
             c = hit.chunk
@@ -178,6 +235,8 @@ class Corpus:
                     and section == c.section
                 ):
                     group = [c]
+                if focused and (cell := focused.get((c.plan_id, c.version, section))):
+                    group = [cell]
                 result.update(dict.fromkeys(group))
         text = " ".join(c.text + " " + c.heading for c in result).casefold()
         plans = {c.plan_id for c in result}
