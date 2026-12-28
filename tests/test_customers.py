@@ -2257,3 +2257,125 @@ def test_hosted_budget_once_per_turn_for_guests_and_verified_members(
     )
     assert "event: error" in stream.text and "429" in stream.text
     assert len(calls) == 3
+
+
+def test_member_documents_all_ten(client, monkeypatch, tmp_path):
+    import hmac
+    import json
+    import subprocess
+
+    from app.api.member_documents import money
+    from app.db.customers import DATA
+    from app.rag import documents
+
+    http, conn = client
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "rzp_test_fixture")
+    owner = login(client, "0000000004")
+    other = login(client, "0000000007")
+    catalog = documents.catalog()
+    plans = [
+        p
+        for p in json.loads((DATA / "document_plans.json").read_text())
+        if p["id"] in catalog
+    ]
+    assert len(plans) == 10
+    numbers = set()
+    for plan in plans:
+        code = plan["id"]
+        conn.execute(
+            "INSERT INTO plans VALUES (%s,%s,%s,%s,'{}')",
+            (code, plan["name"], plan["si"], plan["base"]),
+        )
+        ref = "sample" + code
+        conn.execute(
+            """INSERT INTO checkouts(id,customer_id,policy,plan,installment,amount,link,url,frequency,wording_version)
+            VALUES (%s,'CUST0004','',%s,1,7250,%s,'','quarterly','1.2')""",
+            (ref, code, "order_" + code),
+        )
+        payment = {
+            "id": "pay_" + code,
+            "order_id": "order_" + code,
+            "currency": "INR",
+            "amount": 725000,
+            "status": "captured",
+            "captured": True,
+            "method": "upi",
+        }
+        raw = json.dumps(
+            {"event": "payment.captured", "payload": {"payment": {"entity": payment}}}
+        ).encode()
+        sig = hmac.new(b"rzp_test_fixture", raw, "sha256").hexdigest()
+        assert (
+            http.post(
+                "/webhooks/razorpay", content=raw, headers={"X-Razorpay-Signature": sig}
+            ).json()["status"]
+            == "applied"
+        )
+        policy = conn.execute(
+            "SELECT policy_id FROM payments WHERE id=%s", (ref,)
+        ).fetchone()[0]
+        assert policy.startswith("POL") and policy != "POL" + ref
+        for kind in ("receipt", "certificate", "wording"):
+            url = f"/me/documents/{kind}/" + (ref if kind == "receipt" else policy)
+            assert http.get(url).status_code == 401
+            assert http.get(url, headers=other).status_code == 404
+            assert (
+                http.get(url + "?customer_id=CUST0004", headers=other).status_code
+                == 422
+            )
+            response = http.get(url, headers=owner)
+            assert response.status_code == 200, response.text[:120]
+            assert response.headers["content-type"] == "application/pdf"
+            assert response.headers["cache-control"] == "no-store"
+            assert response.headers["content-disposition"].startswith("attachment;")
+            path = tmp_path / f"{code}-{kind}.pdf"
+            path.write_bytes(response.content)
+            if kind == "wording":
+                assert response.content == catalog[code].read_bytes()
+                continue
+
+            def extract(content):
+                return subprocess.check_output(
+                    ["pdftotext", "-layout", "-", "-"], input=content
+                ).decode()
+
+            text = extract(response.content)
+            for expected in [
+                policy,
+                plan["name"],
+                "Rushil Saini",
+                "user4@example",
+                "CUST0004",
+                "₹29,000",
+                "Quarterly",
+                "Version 1.2",
+            ]:
+                assert expected in text
+            if kind == "receipt":
+                for expected in (
+                    "₹7,250",
+                    "1 of 4",
+                    "UPI",
+                    "pay_" + code,
+                    "order_" + code,
+                ):
+                    assert expected in text
+                serial = next(w for w in text.split() if w.startswith("SS-R-"))
+                assert serial in extract(http.get(url, headers=owner).content)
+                numbers.add(serial)
+            else:
+                assert money(plan["si"]) in text
+        conn.execute(
+            "UPDATE policies SET wording_version='previous' WHERE id=%s", (policy,)
+        )
+        assert (
+            http.get(f"/me/documents/wording/{policy}", headers=owner).status_code
+            == 409
+        )
+        conn.execute(
+            "UPDATE payments SET status='pending', paid_on=NULL WHERE id=%s", (ref,)
+        )
+        assert (
+            http.get(f"/me/documents/receipt/{ref}", headers=owner).status_code == 404
+        )
+    assert len(numbers) == 10

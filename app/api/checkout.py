@@ -406,6 +406,7 @@ def process_webhook(raw, signature):
     try:
         event = json.loads(raw)
         reference = None
+        method = None
         if event["event"] in ("payment.captured", "order.paid"):
             payment = event["payload"]["payment"]["entity"]
             gateway_id = payment.get("order_id")
@@ -414,6 +415,18 @@ def process_webhook(raw, signature):
             valid = payment["status"] == "captured" and payment["captured"] is True
             currency, amount = payment["currency"], payment["amount"]
             payment_id = payment["id"]
+            value = payment.get("method")
+            if isinstance(value, str) and value in {
+                "upi",
+                "card",
+                "netbanking",
+                "wallet",
+                "emi",
+                "paylater",
+                "bank_transfer",
+                "cardless_emi",
+            }:
+                method = value.replace("_", " ").upper()
         elif event["event"] == "payment_link.paid":
             link = event["payload"]["payment_link"]["entity"]
             gateway_id, reference = link["id"], link["reference_id"]
@@ -446,8 +459,8 @@ def process_webhook(raw, signature):
         ).fetchone()
         ref = match[0] if match and reference in (None, match[0]) else None
         conn.execute(
-            """INSERT INTO payment_captures(payment_id,checkout_id,gateway_order,amount_minor,currency,status,reason)
-           VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(payment_id) DO NOTHING""",
+            """INSERT INTO payment_captures(payment_id,checkout_id,gateway_order,amount_minor,currency,status,reason,method)
+           VALUES (%s,%s,%s,%s,%s,%s,%s,%s) ON CONFLICT(payment_id) DO NOTHING""",
             (
                 payment_id,
                 ref,
@@ -456,6 +469,7 @@ def process_webhook(raw, signature):
                 currency,
                 "received" if ref else "review",
                 None if ref else "Unknown checkout",
+                method,
             ),
         )
         stored = conn.execute(
@@ -529,7 +543,7 @@ def allocate(payment_id):
 
 def apply_payment(conn, row):
     day = today()
-    policy = row["policy"] or "POL" + row["id"]
+    policy = row["policy"] or "POL" + uuid4().hex
     if row["plan"]:
         check_overlap(conn, row["customer_id"], row["plan"], day)
         frequency = row["frequency"]

@@ -818,3 +818,11 @@ See [the paired evaluation](evals/directory.md). Verify saved rankings with
 `uv run python -m evals.directory`. For a paid rerun, configure the above
 route, Bedrock, no model fallback and the imported pgvector snapshot, then
 append `--live`. Checkpoints live under `.diagnostics/directory/`.
+
+### Enrolled member documents
+
+Run `uv sync --locked` and `uv run python -m app.db.customers migrate` before deploying the API. The migration adds a nullable payment method to signed gateway captures. Old transactions can lack a method or gateway ID. The download uses only posted payments and applied captures and never contacts Razorpay.
+
+Install DejaVu Sans regular and bold (Debian package `fonts-dejavu-core`) or set `DOCUMENT_FONT_DIR` to the folder containing DejaVuSans.ttf and DejaVuSans-Bold.ttf. Set `DOCUMENT_ISSUER` and, if appropriate, `DOCUMENT_GSTIN` to verified issuer details. The default issuer is the fictional insurer in the ten demo wordings. A receipt is a payment acknowledgment, not a tax invoice.
+
+All downloads require the member session. Use `GET /me/documents/certificate/{policy_id}`, `GET /me/documents/wording/{policy_id}` or `GET /me/documents/receipt/{payment_id}`. Certificate and receipt details reflect the current member profile. The original PDF must be in the registered catalog and match the enrolled plan ID, name and wording version. A missing or mismatched version returns 409. Retain original wordings when changing the catalog. The active catalog currently supports one version per plan.

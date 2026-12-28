@@ -16,6 +16,7 @@ from app.api.chat_runtime import DB_ERRORS, cache, chat_limiter, trace_chat
 from app.api.checkout import recover
 from app.api.checkout import router as checkout_router
 from app.api.email_auth import router as email_router
+from app.api.member_documents import router as document_router
 from app.db.chat import purge_expired
 from app.db.policies import close_pool, connect
 from app.mcp_server.server import lifespan as mcp_lifespan
@@ -123,6 +124,7 @@ async def private_responses(request, call_next):
 
 
 app.include_router(customer_router)
+app.include_router(document_router)
 app.include_router(history_router)
 app.middleware("http")(trace_chat)
 app.include_router(email_router)
