@@ -1,0 +1,160 @@
+AAR01
+3.2 Could my tests from before I checked in be part of the same hospital bill?
+3.4 What is the ceiling for a ride to casualty by road ambulance?
+3.7 Can a ward level illness be treated in our house if no bed is free?
+3.10 Is there any reward for completing a year without submitting bills?
+4.2 My thyroid condition predates the cover. When does it become eligible?
+5.1 What if I stay in the ward just for scans and observation?
+5.11 Are vitamin capsules on the discharge prescription paid for?
+5.20 Can I submit an inpatient bill from a trip to Dubai?
+6.1 Do I have to contribute a percentage even on a valid claim?
+7.4 Which originals should I set aside when leaving the hospital?
+8.2 I missed the due date for this month's instalment. How late can I pay?
+8.4 Could a history of big claims stop me keeping this plan next year?
+9.5 Who can see my treatment file while checking a claim?
+9.10 Is a verbal correction from the agent enough to change the contract?
+9.11 What options do I have if the insurer stops selling this product?
+GBH05
+4.1 Is a broken arm covered just days after the insurance starts?
+4.3 Is there a separate wait for listed surgeries?
+5.2 Will a stay purely for convalescence count as treatment?
+5.5 Would an operation to improve appearance be paid for?
+5.12 Does the power of my glasses matter for laser vision surgery?
+5.14 Would the plan help us pay for IVF cycles?
+5.17 My jaw was hurt in a fall. Is the dental repair excluded?
+5.19 Can I include the cost of a wheelchair in my bill?
+6.2 If I pick a deluxe bed will the doctor's fees be cut too?
+7.2 How quickly should the hospital hear back on a discharge approval?
+7.4 What evidence has to accompany the claim form?
+8.1 Which schedules can I use to spread out the yearly cost?
+8.6 Can I get money back for unused months if I end cover early?
+9.1 What happens if I left a significant illness off the application?
+9.8 Can I give formal notice by email instead of posting a letter?
+GRP09
+3.1 What length of stay normally makes me an inpatient?
+3.3 Can my follow up medicines after discharge be included?
+3.6 Would admission for Ayurveda be considered like other hospital care?
+3.8 When I receive a transplant who covers the donor's surgery?
+3.10 How far can the extra cover build up over several healthy years?
+4.4 Does time under my old insurer shorten the wait here?
+5.6 Would injuries while racing for prize money be excluded?
+5.8 Is there any help if the ambulance takes me to a blacklisted facility?
+5.9 Are complications caused by alcohol misuse excluded?
+6.1 How is the member's percentage worked out once deductions are made?
+7.5 If the company delays my approved payment is interest payable?
+7.6 Can I choose between this and my personal insurance for a single admission?
+8.5 How far ahead must I be told about a price increase?
+8.7 Can an old disclosure be challenged after many continuous years?
+9.4 Do I have to report moving house or changing jobs?
+KUT02
+3.4 Is the ambulance allowance per journey or for a full year?
+3.5 My operation takes two hours and I leave that afternoon. Can I claim?
+3.9 Can healthy members get a routine screening at the insurer's expense?
+3.12 Does inpatient psychiatric care come with a separate ceiling?
+4.1 How soon can a newly insured person claim for an ordinary infection?
+5.3 Does insurance pay for surgical weight reduction?
+5.7 Would getting hurt during a criminal act affect a claim?
+5.13 Can we claim a therapy that is still experimental?
+5.17 Is a routine tooth extraction outside the benefits?
+6.2 How much of the other charges could be lost for taking a more expensive room?
+7.1 Our operation is booked next week. When do we have to inform you?
+7.3 We paid the nursing home ourselves. How soon must we file for repayment?
+8.2 How long do we get to clear a late premium before cover lapses?
+9.6 Can I change the person named to collect the proceeds?
+9.12 Under what circumstances does a member's protection end on its own?
+MAT04
+3.2 Is there a time limit on earlier investigations linked to my admission?
+3.3 For how many days after going home can I add related expenses?
+3.9 Will you arrange a preventive check even if I have no symptoms?
+4.2 Does a diagnosis from before I joined have a longer qualifying time?
+5.1 Would an overnight admission purely to run a battery of tests qualify?
+5.5 Is reconstruction following an injury treated like elective beauty surgery?
+5.10 Does a stay at a naturopathy retreat count?
+5.18 Would you refund the cost of a hearing aid?
+6.4 Is there a bigger personal contribution if I seek care in a higher zone?
+7.2 Who has to submit the paperwork to avoid paying the hospital first?
+7.6 Can my second insurer pick up the unpaid balance?
+8.4 Can the company turn me away next year because I used my cover?
+8.7 Does the protection against old disputes also apply in cases of proven deceit?
+9.3 What are the consequences of submitting a fabricated invoice?
+9.11 What happens to me if the plan is taken off the market?
+MDH07
+3.1 Does the daily ceiling differ between an ordinary ward and intensive care?
+3.5 Is a listed procedure eligible even without a night in hospital?
+3.7 If a doctor says moving me is unsafe could the hospital care happen at home?
+3.13 Does the plan restrict what it pays for robotic surgery?
+4.3 Which operations have their own qualifying period?
+5.6 What if I was injured doing competitive adventure sports?
+5.8 Are bills from hospitals on your prohibited list ever accepted?
+5.11 Does the exclusion for supplements include prescribed nutritional products?
+5.20 Will a hospital stay in Singapore be considered?
+6.1 How much of each accepted hospital bill remains my responsibility?
+7.1 How many hours do I have to tell the company after an unexpected admission?
+7.5 What is the deadline for a decision once the final report arrives?
+8.5 How much warning do I get if premiums go up?
+8.6 Can I voluntarily stop the insurance and recover some premium?
+9.5 Do you need permission to examine my clinical notes?
+NAR08
+3.2 Would the cost of blood work a week before admission count?
+3.6 Is an overnight stay at an Ayurvedic hospital eligible?
+3.10 Do I lose my accumulated extra protection after making a claim?
+3.12 Are admissions for depression treated as mental health expenses?
+4.4 If I bring my insurance across from elsewhere do my completed waits transfer?
+5.2 Will a nursing stay just to regain strength be paid for?
+5.9 Can hospital treatment connected with drug abuse be declined?
+5.17 Can I claim dental surgery required because of an accident?
+5.19 Do you pay for mobility aids used outside the body?
+6.1 Will you deduct my percentage before or after the other adjustments?
+7.4 What do I need to keep besides the hospital invoice?
+7.5 Is compensation due when the insurer is late paying?
+8.2 How long after a missed monthly payment can I catch up?
+9.6 Where do I record my choice of beneficiary?
+9.10 How would I know a requested policy amendment is binding?
+PRM10
+3.4 Can I claim for a road transfer to the hospital in an emergency?
+3.7 Must a bed be unavailable for treatment in my own house to qualify?
+3.8 Are expenses of the person giving me an organ included?
+3.13 Are newer methods like robotic operations subject to a cap?
+4.2 When can I claim for an illness I already had when I signed up?
+5.3 Will a bariatric procedure be excluded regardless of medical need?
+5.10 Does a wellness spa count as a treatment centre?
+5.12 Is there a minimum prescription strength for correcting eyesight?
+5.14 Are assisted conception procedures left out?
+7.3 I settled up at discharge. How long can I wait to send in my bills?
+7.6 Can I split the cost of the same surgery across two insurers?
+8.1 Is paying every three months an option?
+8.5 Could the company change the rate with no advance warning?
+9.1 What would an incomplete medical declaration do to my insurance?
+9.8 Where should an official letter about the contract be sent?
+SUP06
+3.1 Is the intensive care bed charge subject to its own daily maximum?
+3.3 Would physiotherapy after leaving the ward fall within the follow up window?
+3.6 Do inpatient traditional systems of medicine have a separate benefit?
+3.9 How often could I use a complimentary medical screening?
+4.1 Is emergency treatment for an accident exempt from the first month's wait?
+5.1 What if the entire admission was to find out what was wrong?
+5.7 Does injury while deliberately breaking the law count?
+5.13 Are treatments without scientific validation excluded?
+5.18 Are prescription lenses or hearing devices reimbursed?
+6.2 Could a room upgrade reduce what you allow for my surgery?
+7.2 Can the network provider arrange to be paid without me advancing the money?
+7.6 How do I claim if the first insurer cannot meet the whole expense?
+8.4 Could my renewal be declined for having claimed too often?
+8.7 How long before earlier medical disclosures can no longer be contested?
+9.4 When should I report a switch to a different occupation?
+VAR03
+3.3 How far beyond discharge will you pay for related doctor visits?
+3.5 Is a same day procedure exempt from the usual overnight requirement?
+3.8 Would you pay the costs of collecting an organ for my transplant?
+3.13 Are high tech treatments restricted to part of my cover?
+4.4 Can I count the years I waited with my previous provider?
+5.8 Would an emergency at a barred hospital be treated differently?
+5.10 Will the insurer pay for a stay at a healing resort?
+5.12 Is laser treatment for a small refractive error ruled out?
+5.19 Can the price of a walker be included as medical equipment?
+6.2 Does exceeding the room entitlement affect the rest of the invoice?
+7.1 How early do I need to alert you to a scheduled admission?
+7.3 By when must a self paid hospital bill reach your office?
+8.4 Is there an age at which the insurer can stop renewing me?
+9.5 May the insurer access my doctor's notes when assessing a bill?
+9.12 Does protection cease automatically if every rupee of cover has been used?

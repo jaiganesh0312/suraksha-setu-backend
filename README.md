@@ -723,3 +723,27 @@ New orders pin the registered wording version before payment. A legacy order
 without a version activates as unverified. Existing policies retain their stored
 version. Personal coverage requires one active policy matching the current
 product name, identifier and version. Older wordings require separate verification.
+
+### Optional PDF heading expansion
+
+For hosted single-document selection, add a `directory` target to the existing
+`LLM_ROUTES` JSON map. For example, the evaluation used
+`{"directory":{"provider":"bedrock","model_id":"apac.amazon.nova-pro-v1:0"}}`.
+Keep `CHAT_PDF_VECTORS`, `CHAT_DOCUMENT_SELECTION`, `CHAT_ENABLED` and
+`LLM_ENABLED` enabled for this path. Without a directory target the extra
+call is disabled. Changing model routes changes the public cache key.
+
+This adds one paid model request per eligible uncached search, potentially
+in addition to empty-result recovery and answer selection. It sends a redacted
+question and up to 128 unique applicable public prose headings with 140-character
+previews. Larger or ambiguous indexes skip expansion. The model can only
+nominate exact document headings. The retriever keeps the first result,
+adds up to three suggestions and fills remaining places in the original order.
+An empty result after recovery stays empty. Changed rankings receive the
+stricter grounding check against the full source clauses. Comparisons,
+definition requests detected by the retriever, and exact lookups bypass this step.
+
+See [the paired evaluation](evals/directory.md). Verify saved rankings with
+`uv run python -m evals.directory`. For a paid rerun, configure the above
+route, Bedrock, no model fallback and the imported pgvector snapshot, then
+append `--live`. Checkpoints live under `.diagnostics/directory/`.

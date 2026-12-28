@@ -18,7 +18,12 @@ def test_question_sets_are_balanced_and_distinct():
         p for p in Path("evals").glob("*.json") if not p.name.startswith("paired_")
     ]
     prior = normalize(" ".join(p.read_text() for p in previous))
-    for split, n in (("cases", 10), ("holdout", 4), ("recovery", 12)):
+    for split, n in (
+        ("cases", 10),
+        ("holdout", 4),
+        ("recovery", 12),
+        ("directory", 15),
+    ):
         rows = paired.cases(split)
         counts = Counter(code for code, _, _ in rows)
         assert len(counts) == 10 and set(counts.values()) == {n}
@@ -94,6 +99,9 @@ def test_new_holdout_uses_different_plan_section_pairs():
 
     assert not pairs("cases") & pairs("holdout")
     assert not pairs("recovery") & (pairs("cases") | pairs("holdout"))
+    assert not pairs("directory") & (
+        pairs("cases") | pairs("holdout") | pairs("recovery")
+    )
 
 
 @pytest.mark.skipif(not documents.ROOT.exists(), reason="external PDF corpus")

@@ -103,8 +103,14 @@ def hybrid(
             groups[scope] = recovery.recover(
                 router, redacted, scope, candidates, corpora[scope], limit
             )
-        return groups
-    return rerank.rerank(backend, redacted, groups, corpora, limit)
+    else:
+        groups = rerank.rerank(backend, redacted, groups, corpora, limit)
+    if reserve is not None:
+        scope = next(iter(sources))
+        groups[scope] = recovery.expand(
+            router, redacted, scope, corpora[scope], groups[scope], limit
+        )
+    return groups
 
 
 def offline(question, sources, *, sections=False):

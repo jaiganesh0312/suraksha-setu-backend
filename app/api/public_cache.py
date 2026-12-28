@@ -20,7 +20,7 @@ from app.rag.settings import settings as retrieval
 
 log = logging.getLogger(__name__)
 TTL = 300
-PREFIX = "suraksha:public:v6:"
+PREFIX = "suraksha:public:v7:"
 
 
 class CacheSettings(BaseSettings):
