@@ -528,7 +528,18 @@ def branch(intent, text, owner, backend):
         return ChatResponse(status="answered", path=path, answer=answer)
     if intent == "owned_coverage":
         try:
-            question, scope = execution.owned_question(owner, text, catalog())
+            question, scope = execution.owned_question(
+                owner, text, catalog(), documents.wording_version
+            )
+            matches = documents.identify(question)
+            if matches:
+                if len(matches) != 1:
+                    raise ClarificationRequired("Please ask about one verified policy.")
+                return document_answer(question, matches, backend, expected=scope)
+            if scope not in catalog().values():
+                raise ClarificationRequired(
+                    "I can’t verify the wording version for your policy."
+                )
         except ClarificationRequired as exc:
             return ChatResponse(status="clarification", answer=str(exc))
         return policy_answer(question, backend, expected=scope)
@@ -1157,7 +1168,7 @@ def answer_indices(text, masked, indices, backend, *, plans=None, compare_all=Fa
     )
 
 
-def document_answer(text, matches, backend):
+def document_answer(text, matches, backend, *, expected=None):
     if decision := guard(text):
         return decision
     if not backend.local_enabled:
@@ -1169,6 +1180,12 @@ def document_answer(text, matches, backend):
             else nullcontext()
         ):
             query, indices = documents.scoped_indices(matches)
+        if expected and (
+            len(indices) != 1 or tuple(pipeline.scoped(indices)) != (expected,)
+        ):
+            return ChatResponse(
+                status="clarification", answer="Please ask about one verified policy."
+            )
         return answer_indices(text, public.mask_local(query), indices, backend)
     except documents.AmbiguousDocument:
         return ChatResponse(

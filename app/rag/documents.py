@@ -60,6 +60,19 @@ def names_for(path, code):
     return [path.stem.split("_", 1)[1].replace("_", " "), code]
 
 
+def wording_version(code, name):
+    """Resolve only the registered wording for this exact product identity."""
+    for chunk in load_chunks():
+        if chunk.plan_id == code:
+            return chunk.version if chunk.plan_name == name else None
+    path = catalog().get(code)
+    if path:
+        chunk = index(path).chunks[0]
+        if (chunk.plan_id, chunk.plan_name) == (code, name):
+            return chunk.version
+    return None
+
+
 def labels():
     return {
         label for code, path in catalog().items() for label in names_for(path, code)

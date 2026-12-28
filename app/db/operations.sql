@@ -1,4 +1,5 @@
 -- Safe to run repeatedly. Existing orders get one full lookup window on upgrade.
+ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS wording_version text;
 ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS reported_at timestamptz;
 ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS received_at timestamptz;

@@ -18,6 +18,27 @@ def migrate(conn):
     conn.execute(Path(__file__).with_name("operations.sql").read_text())
 
 
+def publish_document_plans(conn):
+    """Explicitly switch the demo storefront, leaving owned policies intact."""
+    from app.rag.documents import wording_version
+
+    for item in json.loads((DATA / "document_plans.json").read_text()):
+        code, name = item.pop("id"), item.pop("name")
+        if not wording_version(code, name):
+            raise ValueError(f"Missing or mismatched wording for {code}")
+        conn.execute(
+            """INSERT INTO plans(id,name,si,base,rules) VALUES (%s,%s,%s,%s,%s)
+            ON CONFLICT(id) DO UPDATE SET si=excluded.si,base=excluded.base,
+            rules=excluded.rules WHERE plans.name=excluded.name""",
+            (code, name, item.pop("si"), item.pop("base"), Jsonb(item)),
+        )
+        if (
+            conn.execute("SELECT name FROM plans WHERE id=%s", (code,)).fetchone()[0]
+            != name
+        ):
+            raise ValueError(f"Existing plan identity differs for {code}")
+
+
 def seed(conn):
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("""
@@ -170,11 +191,15 @@ def open_ticket(conn, owner, topic, reference="", description=""):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["seed", "inbox", "migrate"])
+    parser.add_argument(
+        "action", choices=["seed", "inbox", "migrate", "document-plans"]
+    )
     args = parser.parse_args()
     with connect() as conn:
         if args.action == "migrate":
             migrate(conn)
+        elif args.action == "document-plans":
+            publish_document_plans(conn)
         elif args.action == "seed":
             seed(conn)
         else:

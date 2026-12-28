@@ -76,6 +76,6 @@ def cheapest(conn, owner, question):
     return PriceAnswer(
         f"At age {age}, {best['name']} is the cheapest option for cover starting today. "
         f"It costs ₹{premium:,} for one year when paid in full.{note} "
-        f"Entry ages are {best['min_age']}–{best['max_age']} (§2).",
+        f"Entry ages are {best['min_age']}–{best['max_age']}.",
         scope,
     )

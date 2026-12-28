@@ -17,6 +17,7 @@ from app.api.auth import DB, AuthSettings, Owner, demo_only
 from app.api.reconciliation import OPEN, RECENT, Customer, key_hash, probe, reconcile
 from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
+from app.rag import documents
 
 router = APIRouter()
 
@@ -56,7 +57,9 @@ def catalog(conn: DB):
     """Public per-payment prices, calculated by the same functions as checkout."""
     plans = []
     for plan_id, name, si, base, rules in conn.execute(
-        "SELECT id,name,si,base,rules FROM plans ORDER BY base,id"
+        "SELECT id,name,si,base,rules FROM plans "
+        "WHERE COALESCE((rules->>'hidden')::boolean, false) = false "
+        "ORDER BY base,id"
     ).fetchall():
         prices = {
             age: {
@@ -161,6 +164,7 @@ def pending(customer: Customer):
 
 def snapshot(conn, customer, body, config):
     conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (customer,))
+    version = None
     if body.policy:
         if body.frequency != "annual":
             raise HTTPException(
@@ -188,10 +192,15 @@ def snapshot(conn, customer, body, config):
         description = f"{name[0]} · Installment {number}"
     else:
         plan = conn.execute(
-            "SELECT base,rules,name FROM plans WHERE id=%s", (body.plan,)
+            "SELECT base,rules,name FROM plans WHERE id=%s "
+            "AND COALESCE((rules->>'hidden')::boolean, false) = false",
+            (body.plan,),
         ).fetchone()
         if not plan or not plan[1]["min_age"] <= body.age <= plan[1]["max_age"]:
             raise HTTPException(422, "Check your age and plan.")
+        version = documents.wording_version(body.plan, plan[2])
+        if not version:
+            raise HTTPException(409, "Plan wording unavailable. Refresh the catalog.")
         check_overlap(conn, customer, body.plan, today())
         number, amount = 1, installment_price(quote(plan[0], body.age), body.frequency)
         label = body.frequency.replace("_", "-")
@@ -199,7 +208,7 @@ def snapshot(conn, customer, body, config):
 
     with conn.cursor(row_factory=dict_row) as cur:
         orders = cur.execute(
-            f"""SELECT c.id,c.link,c.amount,c.frequency,c.received_at FROM checkouts c
+            f"""SELECT c.id,c.link,c.amount,c.frequency,c.received_at,c.wording_version FROM checkouts c
           WHERE {OPEN} AND {RECENT} AND c.customer_id=%s AND c.policy=%s AND c.plan=%s
           AND c.installment=%s AND (c.gateway_key_hash=%s OR c.received_at IS NOT NULL) ORDER BY c.id""",
             (customer, body.policy, body.plan, number, key_hash(config)),
@@ -213,7 +222,7 @@ def snapshot(conn, customer, body, config):
         raise HTTPException(
             409, "Payment received. Check payment history before trying again."
         )
-    return number, amount, description, orders
+    return number, amount, description, orders, version
 
 
 @router.post("/me/checkout", dependencies=[Depends(demo_only)])
@@ -232,7 +241,7 @@ def checkout(body: Order, customer: Customer):
     reference = uuid4().hex
     with auth.connect() as conn:
         before = snapshot(conn, customer, body, config)
-    number, amount, description, orders = before
+    number, amount, description, orders, version = before
 
     def options(receipt, order_id):
         return {
@@ -258,7 +267,9 @@ def checkout(body: Order, customer: Customer):
         (
             o
             for o in orders
-            if o["amount"] == amount and o["frequency"] == body.frequency
+            if o["amount"] == amount
+            and o["frequency"] == body.frequency
+            and o["wording_version"] == version
         ),
         None,
     )
@@ -273,8 +284,8 @@ def checkout(body: Order, customer: Customer):
         if previous:
             return options(previous["id"], previous["link"])
         conn.execute(
-            """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash,frequency)
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+            """INSERT INTO checkouts (id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash,frequency,wording_version)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
             (
                 reference,
                 customer,
@@ -286,6 +297,7 @@ def checkout(body: Order, customer: Customer):
                 "",
                 key_hash(config),
                 body.frequency,
+                version,
             ),
         )
     return options(reference, new_id)
@@ -501,9 +513,18 @@ def apply_payment(conn, row):
         frequency = row["frequency"]
         total = row["amount"] * COUNTS[frequency]
         conn.execute(
-            """INSERT INTO policies(id,customer_id,plan_id,start_date,end_date,premium,status,frequency)
-            VALUES (%s,%s,%s,%s,%s::date+364,%s,'active',%s)""",
-            (policy, row["customer_id"], row["plan"], day, day, total, frequency),
+            """INSERT INTO policies(id,customer_id,plan_id,start_date,end_date,premium,status,frequency,wording_version)
+            VALUES (%s,%s,%s,%s,%s::date+364,%s,'active',%s,%s)""",
+            (
+                policy,
+                row["customer_id"],
+                row["plan"],
+                day,
+                day,
+                total,
+                frequency,
+                row["wording_version"] or "unverified",
+            ),
         )
         with conn.cursor() as cur:
             cur.executemany(

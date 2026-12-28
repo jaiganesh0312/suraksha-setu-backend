@@ -88,7 +88,7 @@ def account_answer(owner, intent, question=""):
     )
 
 
-def owned_question(owner, text, catalog):
+def owned_question(owner, text, catalog, resolve=None):
     """Bind 'my policy' to a single active product with a known wording version."""
     policies = read(owner, "get_policy")["policies"]
     active = [p for p in policies if p["status"] == "active"]
@@ -98,6 +98,10 @@ def owned_question(owner, text, catalog):
         )
     p = active[0]
     scope = (p["plan_id"], p["wording_version"])
+    if resolve and p["plan_name"] not in catalog:
+        version = resolve(p["plan_id"], p["plan_name"])
+        if version:
+            catalog = {**catalog, p["plan_name"]: (p["plan_id"], version)}
     if catalog.get(p["plan_name"]) != scope:
         raise ClarificationRequired(
             "I can’t verify the wording version for your policy."

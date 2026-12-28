@@ -2051,3 +2051,60 @@ def test_hybrid_budget_is_per_member_and_exhaustion_stays_local(client, monkeypa
         headers=owner,
     )
     assert len(calls) == 4
+
+
+def test_document_storefront(client, monkeypatch):
+    from psycopg.rows import dict_row
+
+    from app.api import chat, checkout
+    from app.db.customers import publish_document_plans
+    from app.rag import documents
+
+    if not documents.ROOT.exists():
+        pytest.skip("external PDF corpus")
+    http, conn = client
+    publish_document_plans(conn)
+    publish_document_plans(conn)
+    plans = http.get("/plans").json()["plans"]
+    assert len(plans) == 10
+    for p in plans:
+        assert documents.wording_version(p["id"], p["name"])
+        assert chat.Question(message="What is covered?", plan_context=p["name"])
+    payload = challenge(client, "0009999876")
+    session = http.post(
+        "/auth/access", json={**payload, "mode": "register", "name": "Test Member"}
+    ).json()
+    headers = {"Authorization": "Bearer " + session["access_token"]}
+    for key in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET"):
+        monkeypatch.setenv("RAZORPAY_" + key, "rzp_test_fixture")
+    monkeypatch.setattr(checkout, "create_order", lambda *args: "order_demo")
+
+    def buy(code):
+        return http.post(
+            "/me/checkout", headers=headers, json={"plan": code, "age": 35}
+        )
+
+    assert buy("BASIC").status_code == 422
+    assert buy("MDH07").status_code == 200
+    with conn.cursor(row_factory=dict_row) as cur:
+        row = cur.execute("SELECT * FROM checkouts").fetchone()
+    assert row["wording_version"] == "1.2"
+    checkout.apply_payment(conn, row)
+    owner = row["customer_id"]
+    assert conn.execute(
+        "SELECT wording_version FROM policies WHERE customer_id=%s", (owner,)
+    ).fetchone() == ("1.2",)
+
+    def ask(text):
+        return chat.branch("owned_coverage", text, owner, chat.ChatService())
+
+    question = "What is the free look period for my policy?"
+    result = ask(question)
+    assert result.citations and all(
+        (c.plan_id, c.version) == ("MDH07", "1.2") for c in result.citations
+    )
+    assert ask("Compare my policy and Aarogya Essential").status == "clarification"
+    conn.execute(
+        "UPDATE policies SET wording_version='1.0' WHERE customer_id=%s", (owner,)
+    )
+    assert ask(question).status == "clarification"

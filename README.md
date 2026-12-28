@@ -708,3 +708,18 @@ Direct answers, numeric and table lookups, and comparisons do not use this step.
 
 See the [recovery evaluation](evals/recovery.md) for the 120-question comparison.
 Run `uv run python -m evals.recovery` to verify saved results offline.
+
+### Optional document storefront
+
+On an existing demo database run `uv run python -m app.db.customers migrate`
+before deploying checkout changes. On a new database run `seed` first.
+To switch from the three default plans to the ten fictional PDF products,
+install their wordings and run `uv run python -m app.db.customers document-plans`.
+This explicitly replaces the listed demo prices and rules and hides the three
+original products from new sales. Normal seeding preserves existing plan rows.
+Sample checkout prices do not reproduce PDF rate tables.
+
+New orders pin the registered wording version before payment. A legacy order
+without a version activates as unverified. Existing policies retain their stored
+version. Personal coverage requires one active policy matching the current
+product name, identifier and version. Older wordings require separate verification.
