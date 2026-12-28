@@ -51,3 +51,9 @@ CREATE TABLE IF NOT EXISTS chat_usage (
     window_start timestamptz NOT NULL DEFAULT clock_timestamp(),
     requests integer NOT NULL DEFAULT 1
 );
+
+-- Pre-upgrade sessions and challenges have no verified environment. Require fresh login.
+ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS environment text;
+ALTER TABLE customer_sessions ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
+ALTER TABLE email_challenges ADD COLUMN IF NOT EXISTS environment text;
+ALTER TABLE checkouts ADD COLUMN IF NOT EXISTS probe_until timestamptz;

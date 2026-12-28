@@ -1,4 +1,4 @@
-"""Local demo login. The mock inbox is only accessible via the database CLI."""
+"""Member sessions and locally gated mock phone login."""
 
 import hashlib
 import secrets
@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -19,6 +19,14 @@ from app.db.policies import connect
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     mock_auth_enabled: bool = False
+    email_auth_enabled: bool = False
+    mcp_allowed_hosts: list[str] = []
+    mcp_allowed_origins: list[str] = []
+
+    @property
+    def accounts_enabled(self):
+        return self.email_auth_enabled or self.demo_enabled
+
     deployment_environment: str = "development"
 
     @property
@@ -46,7 +54,32 @@ def demo_only(request: Request):
         raise HTTPException(422, "Query parameters are not accepted.")
 
 
-router = APIRouter(dependencies=[Depends(demo_only)])
+def accounts_only(request: Request):
+    if not AuthSettings().accounts_enabled:
+        raise HTTPException(404, "Member access disabled.")
+    if request.query_params and request.url.path not in {
+        "/me/profile",
+        "/me/policy",
+        "/me/claims",
+        "/me/payments/history",
+    }:
+        raise HTTPException(422, "Query parameters are not accepted.")
+
+
+class Page(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=50, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=1000000)
+
+    def result(self, **groups):
+        result = {key: rows[: self.limit] for key, rows in groups.items()}
+        if any(len(rows) > self.limit for rows in groups.values()):
+            result["next_offset"] = self.offset + self.limit
+        return result
+
+
+Pagination = Annotated[Page, Query()]
+router = APIRouter(dependencies=[Depends(accounts_only)])
 bearer = HTTPBearer(auto_error=False)
 
 
@@ -61,7 +94,7 @@ def database():
 DB = Annotated[psycopg.Connection, Depends(database, scope="function")]
 
 
-@router.post("/auth/otp", status_code=202)
+@router.post("/auth/otp", dependencies=[Depends(demo_only)], status_code=202)
 def issue(body: Phone, conn: DB):
     conn.execute(
         "DELETE FROM mock_inbox WHERE issued_at <= clock_timestamp() - interval '5 minutes'"
@@ -92,12 +125,12 @@ class Access(Verification):
     name: str = Field(default="", max_length=80)
 
 
-@router.post("/auth/verify")
+@router.post("/auth/verify", dependencies=[Depends(demo_only)])
 def verify(body: Verification, conn: DB, response: Response):
     return authenticate(body, conn, response)
 
 
-@router.post("/auth/access")
+@router.post("/auth/access", dependencies=[Depends(demo_only)])
 def access(body: Access, conn: DB, response: Response):
     if body.mode == "register" and not body.name.strip():
         raise HTTPException(422, "Enter your name.")
@@ -147,9 +180,9 @@ def authenticate(body, conn, response):
     )
     token = secrets.token_urlsafe(32)
     conn.execute(
-        """INSERT INTO customer_sessions (digest,customer_id,expires_at)
-        SELECT %s,id,clock_timestamp()+interval '1 hour' FROM customers WHERE phone=%s""",
-        (digest(token), body.phone),
+        """INSERT INTO customer_sessions (digest,customer_id,environment,expires_at)
+        SELECT %s,id,%s,clock_timestamp()+interval '1 hour' FROM customers WHERE phone=%s""",
+        (digest(token), AuthSettings().deployment_environment, body.phone),
     )
     return {"access_token": token, "token_type": "bearer", "expires_in": 3600}
 
@@ -160,9 +193,12 @@ def owner(
 ):
     if credentials:
         row = conn.execute(
-            """SELECT customer_id FROM customer_sessions
-            WHERE digest=%s AND expires_at>clock_timestamp()""",
-            (digest(credentials.credentials),),
+            """UPDATE customer_sessions
+            SET expires_at=least(clock_timestamp()+interval '1 hour',created_at+interval '24 hours')
+            WHERE digest=%s AND environment=%s AND expires_at>clock_timestamp()
+              AND created_at>clock_timestamp()-interval '24 hours'
+            RETURNING customer_id""",
+            (digest(credentials.credentials), AuthSettings().deployment_environment),
         ).fetchone()
         if row:
             return row[0]
@@ -173,13 +209,17 @@ Owner = Annotated[str, Depends(owner)]
 
 
 @router.get("/me/policy")
-def my_policy(conn: DB, customer: Owner):
-    return {"policies": policies_for(conn, customer)}
+def my_policy(conn: DB, customer: Owner, page: Pagination):
+    return page.result(
+        policies=policies_for(conn, customer, limit=page.limit + 1, offset=page.offset)
+    )
 
 
 @router.get("/me/claims")
-def my_claims(conn: DB, customer: Owner):
-    return {"claims": claims_for(conn, customer)}
+def my_claims(conn: DB, customer: Owner, page: Pagination):
+    return page.result(
+        claims=claims_for(conn, customer, limit=page.limit + 1, offset=page.offset)
+    )
 
 
 @router.get("/me/payments/summary")
@@ -191,7 +231,7 @@ def payment_summary(conn: DB, customer: Owner):
 
 
 @router.get("/me/payments/history")
-def payment_history(conn: DB, customer: Owner):
+def payment_history(conn: DB, customer: Owner, page: Pagination):
     from psycopg.rows import dict_row
 
     with conn.cursor(row_factory=dict_row) as cur:
@@ -201,14 +241,17 @@ def payment_history(conn: DB, customer: Owner):
             FROM payment_captures g JOIN checkouts c ON c.id=g.checkout_id
             LEFT JOIN plans s ON s.id=c.plan
             WHERE c.customer_id=%s AND g.status IN ('review','refunded')
-            ORDER BY g.received_at DESC""",
-            (customer,),
+            ORDER BY g.received_at DESC,g.payment_id LIMIT %s OFFSET %s""",
+            (customer, page.limit + 1, page.offset),
         ).fetchall()
-    return {"payments": history_for(conn, customer), "reviews": reviews}
+    return page.result(
+        payments=history_for(conn, customer, limit=page.limit + 1, offset=page.offset),
+        reviews=reviews,
+    )
 
 
 @router.get("/me/profile")
-def profile(conn: DB, customer: Owner):
+def profile(conn: DB, customer: Owner, page: Pagination):
     from psycopg.rows import dict_row
 
     with conn.cursor(row_factory=dict_row) as cur:
@@ -216,10 +259,10 @@ def profile(conn: DB, customer: Owner):
             "SELECT name,phone,city,email FROM customers WHERE id=%s", (customer,)
         ).fetchone()
         tickets = cur.execute(
-            "SELECT id,summary,status,created_at,topic,reference,description FROM tickets WHERE customer_id=%s ORDER BY created_at DESC",
-            (customer,),
+            "SELECT id,summary,status,created_at,topic,reference,description FROM tickets WHERE customer_id=%s ORDER BY created_at DESC,id LIMIT %s OFFSET %s",
+            (customer, page.limit + 1, page.offset),
         ).fetchall()
-    return {"member": member, "tickets": tickets}
+    return {"member": member, **page.result(tickets=tickets)}
 
 
 @router.post("/auth/logout")

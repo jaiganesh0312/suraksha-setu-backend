@@ -199,7 +199,7 @@ The login and account routes below are disabled by default. Try them at `/docs`.
 1. Send `POST /auth/otp` with `{"phone":"0000000004"}`. Only ten-digit fictional numbers beginning with 000 are accepted.
 2. Run `uv run python -m app.db.customers inbox` privately and enter that number. This simulates SMS delivery. Anyone with database access can read the mock codes. Never enable this mode on a shared deployment.
 3. Send `POST /auth/verify` with the same phone and a six-digit string in `code`. A code works once, expires in five minutes and allows five guesses. Resends have a 60-second cooldown. A new number creates a phone-only account after verification.
-4. Use the returned access token in Swagger's Authorize dialog or send `Authorization: Bearer <token>`. Sessions last one hour. PostgreSQL stores a digest of each token.
+4. Use the returned access token in Swagger's Authorize dialog or send `Authorization: Bearer <token>`. Sessions slide for one hour after each authenticated request, with a 24-hour maximum. PostgreSQL stores a digest of each token.
 5. Call `GET /me/policy` and `GET /me/claims` without parameters. The example customer owns POL0004 and CLM0001. An account with no records gets empty lists. Database errors return 503. Responses use `Cache-Control: no-store`.
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest tests/test_customers.py` for rollback-only PostgreSQL tests. Personal premium balances and transactions require login. Public policy questions remain anonymous. No AWS calls are needed for the customer endpoints.
@@ -397,7 +397,7 @@ Request logs show cache status, AI reservation and timings without chat content.
 
 Hosted inference is limited to 20 turns per verified account and 40 turns shared by guests per ten minutes. Set `CHAT_MEMBER_AI_TURNS` and `CHAT_GUEST_AI_TURNS` to change those allowances. Zero disables that group's hosted requests. One turn can use several AWS calls. Failed attempts count. A database outage disables new paid calls. Local answers remain available.
 
-Signed-in users can opt into `save_history` and pass the returned `conversation_id` on later turns. `GET /me/chats` lists their conversations, `GET /me/chats/{id}` loads one and `POST /me/chats/{id}/delete` removes it. Each member can keep 30 chats of 40 turns each. Threads expire after 30 days of inactivity. Private account and restricted requests become placeholders. Other turns store locally masked questions and answers in PostgreSQL. Do not enter sensitive information. Anyone with access to a shared example.com demo account can see its saved conversations.
+Signed-in users can opt into `save_history` and pass the returned `conversation_id` on later turns. `GET /me/chats` lists their conversations, `GET /me/chats/{id}` loads one and `POST /me/chats/{id}/delete` removes it. Each member can keep 30 chats of 40 turns each. Threads expire after 30 days of inactivity. Private account and restricted requests become placeholders. Other turns store locally masked questions and answers in PostgreSQL. Do not enter sensitive information.
 
 Live policy Q&A requires the loaded PostgreSQL corpus and boto3 credentials with access to Comprehend, Titan V2 and a compatible Bedrock generation model. For the previously tested APAC generation profile, set these values locally in .env and restart the backend only when ready to incur charges.
 
@@ -626,9 +626,9 @@ Run `env -u SURAKSHA_DATABASE_URL uv run python -m evals.agents` with local Post
 
 ## Customer portal and Razorpay test mode
 
-Run `uv sync --locked`. For a fresh demo run `uv run python -m app.db.customers seed`. For a database that already has checkout and ticket tables, run `uv run python -m app.db.customers migrate` after applying the frequency migration below. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. Use the local mock inbox described above for both registration and login. Demo accounts and test payments only.
+Run `uv sync --locked`. For a fresh demo run `uv run python -m app.db.customers seed`. For a database that already has checkout and ticket tables, run `uv run python -m app.db.customers migrate` after applying the frequency migration below. Start FastAPI on 127.0.0.1:8000 and Next.js with `npm run dev` in the frontend directory. The Next.js API proxy holds the bearer token in an HTTP-only cookie. For the local phone API use the mock inbox. The portal requires SMTP even in development.
 
-For Razorpay Standard Checkout in test mode configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Enable automatic payment capture and subscribe to both `payment.captured` and `order.paid` at `/webhooks/razorpay` through an HTTPS endpoint exposing only that path. Keep payment_link.paid enabled while legacy payment links remain outstanding. Keep the mock login server private. Never use real customer data or live keys.
+For Razorpay Standard Checkout in test mode configure RAZORPAY_KEY_ID (rzp_test_ prefix), RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET in the backend .env. Restart FastAPI. Enable automatic payment capture and subscribe to both `payment.captured` and `order.paid` at `/webhooks/razorpay` through an HTTPS endpoint exposing only that path. Keep payment_link.paid enabled while legacy payment links remain outstanding. Keep the mock login server private. Use only fictional data and test keys with the sample catalog.
 
 Apply app/db/checkout_frequency.sql to existing databases. For new purchases, frequency defaults to annual. Per INR 11,000 of age-adjusted premium, half_yearly costs 2 × 5,750, quarterly 4 × 2,900 and monthly 12 × 1,000. Round each installment to the nearest rupee. Only the first installment is collected on purchase. The same customer cannot activate overlapping terms of the same plan. Different plans may overlap. When two orders for the same cover are captured, one activates cover. The other gets a review receipt and a support request. Existing installment checkout selects the oldest unpaid balance. POST /me/checkout creates or reuses an order scoped to the account, amount, installment and test key. The portal opens checkout.js with the public key and order ID. POST /me/checkout/verify checks the signed checkout response and reports whether the webhook has arrived. Only a verified matching webhook records the payment and activates cover. If the portal shows a pending payment, check webhook delivery before retrying. Expired links, conflicting balances and refunds require manual reconciliation.
 
@@ -644,11 +644,43 @@ For operations, query `payment_captures` by `payment_id` for the signed receipt 
 
 ## Portal email verification
 
-Apply `app/db/email_auth.sql` to existing databases or rerun the customer seed. Keep MOCK_AUTH_ENABLED=true only for the private demo. The portal uses POST /auth/email/otp and /auth/email/access instead of the legacy phone flow. For user4@example.com choose Use demo code 123456 and then Verify and sign in. All exact example.com accounts are shared demos. Never use personal data for them.
+Apply `app/db/email_auth.sql` if the database predates email verification.
+Run `uv run python -m app.db.customers migrate` before deploying these workers.
+The migration adds session and challenge environment fields and a polling lease.
+Existing sessions and challenges without an environment require fresh sign-in.
 
-Other addresses receive a random six-digit code via SMTP over TLS. Configure EMAIL_USER and EMAIL_PASS in the backend .env (SMTP_HOST defaults to smtp.gmail.com and SMTP_PORT to 465). Use an app password where required. Delivery failures do not enable demo access. Codes expire in five minutes with five attempts per request. Real email has a 60-second resend cooldown. The phone endpoints remain for legacy mock tests.
+Set `DEPLOYMENT_ENVIRONMENT=production`, `EMAIL_AUTH_ENABLED=true` and
+`MOCK_AUTH_ENABLED=false` to enable member access without the mock phone API.
+The local phone endpoints require development or test mode and explicit mock access.
+For SMTP over TLS configure `EMAIL_USER`, `EMAIL_PASS`, `SMTP_HOST` and `SMTP_PORT`.
+All email addresses require delivery of a random six-digit code. No code is returned
+by the API. Codes expire in five minutes with five attempts and a 60-second resend
+cooldown. Sessions expire after one hour idle or 24 hours from sign-in, whichever
+comes first. The bearer token stays in an HTTP-only cookie in Next.js.
 
-Use `DEPLOYMENT_ENVIRONMENT=production` and `MOCK_AUTH_ENABLED=false` outside a private demo. Demo endpoints require mock authentication and a development or test environment. Production disables demo authentication, including the fixed OTP. The project has no production identity provider.
+For remote MCP access, add the intended host and HTTPS origin using JSON arrays
+`MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS`. Keep the default loopback restrictions
+for local use. MCP tools require a verified member token.
+
+### Deployment checks
+
+- Use `GET /health` for liveness and `GET /ready` for a pooled PostgreSQL check.
+  Readiness returns 503 when the database is unavailable.
+- `GET /me/profile`, `/me/claims`, `/me/policy` and `/me/payments/history` accept
+  `limit` (1–100, default 50) and `offset` (default 0). When present, use
+  `next_offset` for the next page. Payment and review arrays share the offset.
+- Hosted chat reserves one turn before external calls. Exhaustion returns 429
+  and an unavailable meter returns 503. Streaming requests receive an error event.
+- Workers lease up to 12 open orders in one transaction. Gateway requests run
+  outside that transaction. Abandoned leases expire after two minutes.
+- Live checkout requires a separate production database and catalog, a live
+  key ID, its secret, and the corresponding webhook secret. Explicitly enable
+  `RAZORPAY_LIVE_ENABLED=true` in production and build Next.js with
+  `NEXT_PUBLIC_RAZORPAY_LIVE_ENABLED=true`. The included sample data is fictional
+  and unsuitable for collecting money. Keep test mode for the sample deployment.
+  Signed captures still control activation. Verify webhook delivery before rollout.
+
+### Email quotas
 
 The backend checks two limits per ten-minute window. A rejected limit check consumes neither allowance. SMTP failures and attempts during the resend cooldown count toward both. Verification of an existing code remains available.
 

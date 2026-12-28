@@ -212,6 +212,7 @@ class ChatService:
             with self.trace.stage("redaction"):
                 return public.redact(text)
 
+        self.authorize = authorize
         self.redact = redact
         self.enabled = settings.enabled and self.router.settings.enabled
         self.rerank_region = settings.rerank_region if self.enabled else None
@@ -380,7 +381,7 @@ def handle_chat(body, request, credentials, response, backend, emit=None):
     owner = None
     turns = []
     if body.save_history:
-        if not credentials or not auth.AuthSettings().demo_enabled:
+        if not credentials or not auth.AuthSettings().accounts_enabled:
             raise HTTPException(401, "Sign in to save chats.")
         with auth.connect() as conn:
             owner = auth.owner(conn, credentials)
@@ -393,10 +394,14 @@ def handle_chat(body, request, credentials, response, backend, emit=None):
         from app.agents import converse
 
         if credentials and not owner:
-            if not auth.AuthSettings().demo_enabled:
+            if not auth.AuthSettings().accounts_enabled:
                 raise HTTPException(401, "Sign in again.")
             with auth.connect() as conn:
                 owner = auth.owner(conn, credentials)
+        if not backend.authorize():
+            if backend.trace.ai == "meter_unavailable":
+                raise unavailable()
+            raise HTTPException(429, "AI turn limit reached. Please try again later.")
         try:
             result, private = converse.respond(
                 body, turns, owner, backend, emit or (lambda _: None)
@@ -568,7 +573,7 @@ def dispatch_question(plan, text, credentials, backend, owner):
     if (
         (plan.login or "lowest_premium" in plan.ready)
         and credentials
-        and auth.AuthSettings().demo_enabled
+        and auth.AuthSettings().accounts_enabled
     ):
         try:
             if owner is None:

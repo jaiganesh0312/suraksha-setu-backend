@@ -127,7 +127,7 @@ def seed(conn):
         seed_payments(cur, DATA)
 
 
-def policies_for(conn, owner):
+def policies_for(conn, owner, *, limit=None, offset=0):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
@@ -135,12 +135,13 @@ def policies_for(conn, owner):
                    p.start_date, p.end_date, p.premium, p.status, p.frequency, p.wording_version
             FROM policies p JOIN plans s ON s.id=p.plan_id
             WHERE p.customer_id=%s AND (%s::text[] IS NULL OR p.plan_id=ANY(%s)) ORDER BY p.start_date DESC, p.id
+        LIMIT %s OFFSET %s
         """,
-            (owner, plan_ids(), plan_ids()),
+            (owner, plan_ids(), plan_ids(), limit, offset),
         ).fetchall()
 
 
-def claims_for(conn, owner, claim_id=None):
+def claims_for(conn, owner, claim_id=None, *, limit=None, offset=0):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
@@ -149,8 +150,9 @@ def claims_for(conn, owner, claim_id=None):
             WHERE p.customer_id=%s AND (%s::text IS NULL OR c.id=%s)
             AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
             ORDER BY c.admitted_on DESC, c.id
+        LIMIT %s OFFSET %s
         """,
-            (owner, claim_id, claim_id, plan_ids(), plan_ids()),
+            (owner, claim_id, claim_id, plan_ids(), plan_ids(), limit, offset),
         ).fetchall()
 
 

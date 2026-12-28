@@ -117,7 +117,7 @@ def allow_ai(credentials, settings, trace):
     try:
         with auth.connect() as conn:
             owner = None
-            if credentials and auth.AuthSettings().demo_enabled:
+            if credentials and auth.AuthSettings().accounts_enabled:
                 try:
                     owner = auth.owner(conn, credentials)
                 except HTTPException as exc:

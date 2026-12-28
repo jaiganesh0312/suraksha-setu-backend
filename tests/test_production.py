@@ -279,3 +279,44 @@ def test_named_section_match_requires_exact_title_and_plan():
     assert not match(child, {**label, "policy_id": "B"})
     assert not match(child, {**label, "section": "9"})
     assert not match(child, {**label, "section": "Appendix C"})
+
+
+def test_hosted_quota_before_redaction(monkeypatch):
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    reserve = Mock(return_value=False)
+    monkeypatch.setattr(chat.chat_runtime, "allow_ai", reserve)
+    monkeypatch.setattr(chat.public, "redact", Mock(side_effect=AssertionError))
+    monkeypatch.setattr(converse, "respond", Mock(side_effect=AssertionError))
+    with TestClient(app) as client:
+        assert client.post("/chat", json={"message": "benefits"}).status_code == 429
+        assert reserve.call_count == 1
+
+
+def test_gateway_explicit_live_mode():
+    from app.api.checkout import Gateway
+
+    config = Gateway(
+        _env_file=None,
+        email_auth_enabled=True,
+        deployment_environment="production",
+        razorpay_key_id="rzp_live_fixture",
+        razorpay_key_secret="secret",
+        razorpay_webhook_secret="webhook",
+    )
+    assert not config.configured
+    config.razorpay_live_enabled = True
+    assert config.configured
+    config.deployment_environment = "test"
+    assert not config.configured
+
+
+def test_readiness_distinct_from_liveness(monkeypatch):
+    import psycopg
+
+    monkeypatch.setattr(
+        "app.main.connect", Mock(side_effect=psycopg.OperationalError("private"))
+    )
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        response = client.get("/ready")
+        assert response.status_code == 503 and "private" not in response.text

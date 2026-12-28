@@ -13,10 +13,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, field_validator
 
 from app.api import auth
-from app.api.auth import DB, AuthSettings, demo_only, digest
+from app.api.auth import DB, AuthSettings, accounts_only, digest
 
-router = APIRouter(prefix="/auth/email", dependencies=[Depends(demo_only)])
-DEMO_CODE = "123456"
+router = APIRouter(prefix="/auth/email", dependencies=[Depends(accounts_only)])
 
 
 class MailSettings(AuthSettings):
@@ -132,27 +131,28 @@ def limit_requests(request: Request, body: Address) -> Address:
 
 @router.post("/otp", status_code=202)
 def issue(body: Annotated[Address, Depends(limit_requests)], conn: DB):
-    demo = body.email.split("@")[-1] == "example.com"
-    code = DEMO_CODE if demo else f"{secrets.randbelow(1000000):06d}"
-    while not demo and code == DEMO_CODE:
-        code = f"{secrets.randbelow(1000000):06d}"
+    code = f"{secrets.randbelow(1000000):06d}"
     salt = secrets.token_bytes(16)
     conn.execute(
         "DELETE FROM email_challenges WHERE issued_at < clock_timestamp()-interval '5 minutes'"
     )
     issued = conn.execute(
-        """INSERT INTO email_challenges(email,salt,code_hash) VALUES(%s,%s,%s)
+        """INSERT INTO email_challenges(email,salt,code_hash,environment) VALUES(%s,%s,%s,%s)
         ON CONFLICT(email) DO UPDATE SET salt=excluded.salt,code_hash=excluded.code_hash,
-        attempts=5,issued_at=clock_timestamp()
-        WHERE %s OR email_challenges.issued_at<=clock_timestamp()-interval '60 seconds'
+        attempts=5,issued_at=clock_timestamp(),environment=excluded.environment
+        WHERE email_challenges.issued_at<=clock_timestamp()-interval '60 seconds'
         RETURNING attempts""",
-        (body.email, salt, fingerprint(code, salt), demo),
+        (
+            body.email,
+            salt,
+            fingerprint(code, salt),
+            AuthSettings().deployment_environment,
+        ),
     ).fetchone()
     if not issued:
         raise HTTPException(429, "Wait one minute before requesting another code.")
-    if not demo:
-        deliver(body.email, code)
-    return {"expires_in": 300, **({"demo_code": DEMO_CODE} if demo else {})}
+    deliver(body.email, code)
+    return {"expires_in": 300}
 
 
 @router.post("/access")
@@ -160,9 +160,9 @@ def access(body: Verification, conn: DB, response: Response):
     if body.mode == "register" and not body.name.strip():
         raise HTTPException(422, "Enter your name.")
     row = conn.execute(
-        """SELECT salt,code_hash FROM email_challenges WHERE email=%s AND attempts>0
+        """SELECT salt,code_hash FROM email_challenges WHERE email=%s AND environment=%s AND attempts>0
     AND issued_at>clock_timestamp()-interval '5 minutes' FOR UPDATE""",
-        (body.email,),
+        (body.email, AuthSettings().deployment_environment),
     ).fetchone()
     if not row or not secrets.compare_digest(row[1], fingerprint(body.code, row[0])):
         if row:
@@ -194,7 +194,7 @@ def access(body: Verification, conn: DB, response: Response):
     token = secrets.token_urlsafe(32)
     conn.execute("DELETE FROM customer_sessions WHERE expires_at<=clock_timestamp()")
     conn.execute(
-        "INSERT INTO customer_sessions(digest,customer_id,expires_at) VALUES(%s,%s,clock_timestamp()+interval '1 hour')",
-        (digest(token), member[0]),
+        "INSERT INTO customer_sessions(digest,customer_id,environment,expires_at) VALUES(%s,%s,%s,clock_timestamp()+interval '1 hour')",
+        (digest(token), member[0], AuthSettings().deployment_environment),
     )
     return {"access_token": token, "token_type": "bearer", "expires_in": 3600}

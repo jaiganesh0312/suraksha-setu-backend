@@ -84,7 +84,7 @@ def seed_payments(cur, data):
     )
 
 
-def history_for(conn, owner, policy_id=None):
+def history_for(conn, owner, policy_id=None, *, limit=None, offset=0):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
@@ -95,8 +95,18 @@ def history_for(conn, owner, policy_id=None):
             AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
               AND (t.paid_on IS NULL OR t.paid_on<=%s)
             ORDER BY t.paid_on DESC NULLS LAST,t.id
+        LIMIT %s OFFSET %s
         """,
-            (owner, policy_id, policy_id, plan_ids(), plan_ids(), today()),
+            (
+                owner,
+                policy_id,
+                policy_id,
+                plan_ids(),
+                plan_ids(),
+                today(),
+                limit,
+                offset,
+            ),
         ).fetchall()
 
 

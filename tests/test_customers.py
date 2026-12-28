@@ -1443,25 +1443,32 @@ def test_email_access(client, monkeypatch):
         )
 
     email = "USER4@Example.COM"
-    assert issue(email).json()["demo_code"] == "123456"
-    assert not sent
-    result = verify(email, "123456")
+    assert issue(email).json() == {"expires_in": 300}
+    address, code = sent.pop()
+    assert address == email.lower()
+    result = verify(email, code)
     headers = {"Authorization": "Bearer " + result.json()["access_token"]}
     assert (
         http.get("/me/profile", headers=headers).json()["member"]["email"]
         == "user4@example.com"
     )
-    assert verify(email, "123456").status_code == 401
+    assert verify(email, code).status_code == 401
     other = "user@sub.example.com"
     assert issue(other).json() == {"expires_in": 300}
     assert issue(other).status_code == 429
     assert len(sent) == 1 and sent[0][0] == other
-    assert verify(other, "123456", "register").status_code == 401
+    assert (
+        verify(other, f"{(int(sent[0][1]) + 1) % 1000000:06d}", "register").status_code
+        == 401
+    )
     assert verify(other, sent[0][1], "register").status_code == 200
     for address in ["a@example.com.invalid-domain", "new@example.org"]:
         assert issue(address).status_code == 202
         for _ in range(5):
-            assert verify(address, "123456").status_code == 401
+            assert (
+                verify(address, f"{(int(sent[-1][1]) + 1) % 1000000:06d}").status_code
+                == 401
+            )
         assert verify(address, sent[-1][1], "register").status_code == 401
     assert issue("name <test@example.com>").status_code == 422
 
@@ -1704,6 +1711,7 @@ def test_email_throttle_shared_proxy(client, monkeypatch):
 
     monkeypatch.setenv("OTP_SHARED_REQUESTS_PER_10_MINUTES", "18")
     for _ in range(5):
+        conn.execute("UPDATE email_challenges SET issued_at=now()-interval '2 minutes'")
         assert issue("member@example.com").status_code == 202
     for _ in range(3):
         blocked = issue(" Member@Example.COM ")
@@ -1713,7 +1721,8 @@ def test_email_throttle_shared_proxy(client, monkeypatch):
     assert issue("another@example.org").status_code == 202
     forged = {"X-Setu-Client": "192.0.2.1", "X-Setu-Proxy": "wrong"}
     assert issue("next@example.org", forged).status_code == 429
-    assert len(sent) == 13
+    assert len(sent) == 18
+    conn.execute("UPDATE email_challenges SET issued_at=now()-interval '2 minutes'")
     conn.execute("UPDATE otp_limits SET window_start=now()-interval '11 minutes'")
     assert issue("member@example.com").status_code == 202
     assert issue("next@example.org").status_code == 202
@@ -1787,6 +1796,7 @@ def test_lookups_parallel_isolated_and_expire(client, monkeypatch):
 
     http, conn = client
     headers = login(client, "0000000004")
+    monkeypatch.setenv("RAZORPAY_WEBHOOK_SECRET", "fixture")
     monkeypatch.setenv("RAZORPAY_KEY_ID", "rzp_test_integration")
     monkeypatch.setenv("RAZORPAY_KEY_SECRET", "fixture")
     for i in range(13):
@@ -2148,3 +2158,102 @@ def test_document_chat_omits_retired_accounts(client, monkeypatch):
     ):
         reply = ask(question)
         assert "Madhumeh Plus" in reply and "POL0004" not in reply
+
+
+def test_production_email_sessions_and_pagination(client, monkeypatch):
+    from app.api import email_auth
+
+    http, conn = client
+    monkeypatch.setenv("DEPLOYMENT_ENVIRONMENT", "production")
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "true")
+    monkeypatch.setenv("MOCK_AUTH_ENABLED", "false")
+    sent = []
+    monkeypatch.setattr(email_auth, "deliver", lambda address, code: sent.append(code))
+    assert http.post("/auth/otp", json={"phone": "0000000004"}).status_code == 404
+    body = {"email": "user4@example.com"}
+    assert http.post("/auth/email/otp", json=body).json() == {"expires_in": 300}
+    access = http.post(
+        "/auth/email/access", json={**body, "code": sent[0], "mode": "login"}
+    )
+    headers = {"Authorization": "Bearer " + access.json()["access_token"]}
+    conn.execute("UPDATE customer_sessions SET expires_at=now()+interval '1 min'")
+    for path in ("profile", "claims", "policy", "payments/history"):
+        assert (
+            http.get("/me/" + path + "?limit=101", headers=headers).status_code == 422
+        )
+        assert (
+            http.get("/me/" + path + "?limit=1&offset=0", headers=headers).status_code
+            == 200
+        )
+    assert conn.execute(
+        "SELECT expires_at > now()+interval '50 minutes' FROM customer_sessions"
+    ).fetchone()[0]
+    assert http.get("/me/profile?customer_id=other", headers=headers).status_code == 422
+    conn.execute("UPDATE customer_sessions SET created_at=now()-interval '25 hours'")
+    assert http.get("/me/profile", headers=headers).status_code == 401
+
+
+def test_reconcile_skips_claimed_orders(client, monkeypatch):
+    from app.api import checkout
+    from app.api.reconciliation import reconcile
+
+    _, conn = client
+    config = checkout.Gateway(
+        razorpay_key_id="rzp_test_fake",
+        razorpay_key_secret="key",
+        razorpay_webhook_secret="secret",
+    )
+    conn.execute(
+        """INSERT INTO checkouts(id,customer_id,policy,plan,installment,amount,link,url,gateway_key_hash)
+        VALUES('leased','CUST0004','','BASIC',1,6000,'order_sample','',%s)""",
+        (checkout.key_hash(config),),
+    )
+    seen = []
+
+    def lookup(*args):
+        seen.append(args[1])
+        reconcile(config, lambda *_: pytest.fail("duplicate probe"))
+        return False
+
+    reconcile(config, lookup)
+    assert seen == ["leased"]
+    assert conn.execute(
+        "SELECT probe_until IS NULL AND checked_at IS NOT NULL FROM checkouts WHERE id='leased'"
+    ).fetchone()[0]
+
+
+def test_hosted_budget_once_per_turn_for_guests_and_verified_members(
+    client, monkeypatch
+):
+    from app.agents import converse
+    from app.api import chat
+    from app.rag.settings import settings
+
+    http, conn = client
+    a = login(client, "0000000004")
+    b = login(client, "0000000007")
+    monkeypatch.setattr(settings, "documents_only", True)
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("CHAT_GUEST_AI_TURNS", "1")
+    monkeypatch.setenv("CHAT_MEMBER_AI_TURNS", "1")
+    calls = []
+    monkeypatch.setattr(chat.public, "redact", lambda value: value)
+
+    def respond(body, turns, owner, backend, emit):
+        calls.append(owner)
+        backend.redact("first")
+        backend.redact("second")
+        return chat.ChatResponse(status="answered", answer="ok"), True
+
+    monkeypatch.setattr(converse, "respond", respond)
+    for headers in ({}, a, b):
+        for expected in (200, 429):
+            reply = http.post("/chat", headers=headers, json={"message": "Hello"})
+            assert reply.status_code == expected
+    assert calls == [None, "CUST0004", "CUST0007"]
+    assert conn.execute("SELECT sum(requests) FROM chat_usage").fetchone()[0] == 3
+    stream = http.post(
+        "/chat", headers={"Accept": "text/event-stream"}, json={"message": "Hello"}
+    )
+    assert "event: error" in stream.text and "429" in stream.text
+    assert len(calls) == 3

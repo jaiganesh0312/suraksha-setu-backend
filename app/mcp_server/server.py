@@ -17,7 +17,7 @@ from app.db.customers import claims_for, open_ticket, policies_for, ticket_statu
 from app.db.payments import history_for, summaries_for
 
 server = Server("SurakshaSetu")
-mcp_router = APIRouter(dependencies=[Depends(auth.demo_only)])
+mcp_router = APIRouter(dependencies=[Depends(auth.accounts_only)])
 
 
 class PolicyInput(BaseModel):
@@ -136,14 +136,21 @@ async def call_tool(name, arguments):
 
 @asynccontextmanager
 async def lifespan(app):
+    settings = auth.AuthSettings()
     manager = StreamableHTTPSessionManager(
         server,
         stateless=True,
         json_response=True,
         max_request_body_size=16384,
         security_settings=TransportSecuritySettings(
-            allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
+            allowed_hosts=[
+                *settings.mcp_allowed_hosts,
+                "127.0.0.1:*",
+                "localhost:*",
+                "[::1]:*",
+            ],
             allowed_origins=[
+                *settings.mcp_allowed_origins,
                 "http://127.0.0.1:*",
                 "http://localhost:*",
                 "http://[::1]:*",

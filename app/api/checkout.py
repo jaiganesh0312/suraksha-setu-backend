@@ -1,4 +1,4 @@
-"""Test-only Standard Checkout. Only signed events can post receipts."""
+"""Standard Checkout. Only signed events can post receipts."""
 
 import hashlib
 import hmac
@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.api import auth
-from app.api.auth import DB, AuthSettings, Owner, demo_only
+from app.api.auth import DB, AuthSettings, Owner, accounts_only
 from app.api.reconciliation import OPEN, RECENT, Customer, key_hash, probe, reconcile
 from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
@@ -24,9 +24,22 @@ router = APIRouter()
 
 
 class Gateway(AuthSettings):
+    razorpay_live_enabled: bool = False
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
+
+    @property
+    def configured(self):
+        if self.razorpay_live_enabled and self.deployment_environment != "production":
+            return False
+        prefix = "rzp_live_" if self.razorpay_live_enabled else "rzp_test_"
+        return bool(
+            self.accounts_enabled
+            and self.razorpay_key_id.startswith(prefix)
+            and self.razorpay_key_secret
+            and self.razorpay_webhook_secret
+        )
 
 
 class Order(BaseModel):
@@ -160,7 +173,7 @@ def gateway_paid(config, reference, order_id, amount, details=None):
     )
 
 
-@router.get("/me/checkout/pending", dependencies=[Depends(demo_only)])
+@router.get("/me/checkout/pending", dependencies=[Depends(accounts_only)])
 def pending(customer: Customer):
     return reconcile(Gateway(), gateway_paid, customer)
 
@@ -228,16 +241,12 @@ def snapshot(conn, customer, body, config):
     return number, amount, description, orders, version
 
 
-@router.post("/me/checkout", dependencies=[Depends(demo_only)])
+@router.post("/me/checkout", dependencies=[Depends(accounts_only)])
 def checkout(body: Order, customer: Customer):
     config = Gateway()
-    if not (
-        config.razorpay_key_id.startswith("rzp_test_")
-        and config.razorpay_key_secret
-        and config.razorpay_webhook_secret
-    ):
+    if not config.configured:
         raise HTTPException(
-            503, "Razorpay test checkout is not configured. No payment was taken."
+            503, "Razorpay checkout is not configured. No payment was taken."
         )
     if bool(body.plan) == bool(body.policy):
         raise HTTPException(422, "Choose a plan or an installment.")
@@ -340,9 +349,11 @@ class Confirmation(BaseModel):
     razorpay_signature: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-@router.post("/me/checkout/verify", dependencies=[Depends(demo_only)])
+@router.post("/me/checkout/verify", dependencies=[Depends(accounts_only)])
 def verify_checkout(body: Confirmation, conn: DB, customer: Owner):
     config = Gateway()
+    if not config.configured:
+        raise HTTPException(503, "Checkout unavailable.")
     row = conn.execute(
         "SELECT link,paid FROM checkouts WHERE id=%s AND customer_id=%s AND gateway_key_hash=%s",
         (
@@ -384,7 +395,10 @@ async def webhook(request: Request):
 
 
 def process_webhook(raw, signature):
-    secret = Gateway().razorpay_webhook_secret
+    config = Gateway()
+    if config.deployment_environment == "production" and not config.configured:
+        raise HTTPException(503, "Checkout unavailable.")
+    secret = config.razorpay_webhook_secret
     if not secret or not hmac.compare_digest(
         hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest(), signature
     ):
@@ -423,7 +437,12 @@ def process_webhook(raw, signature):
     # after a crash without creating a second receipt or policy.
     with auth.connect() as conn:
         match = conn.execute(
-            "SELECT id FROM checkouts WHERE link=%s", (gateway_id,)
+            "SELECT id FROM checkouts WHERE link=%s AND (%s OR gateway_key_hash=%s)",
+            (
+                gateway_id,
+                config.deployment_environment != "production",
+                key_hash(config),
+            ),
         ).fetchone()
         ref = match[0] if match and reference in (None, match[0]) else None
         conn.execute(
@@ -556,7 +575,7 @@ def recover():
     # Retry durable, signed captures interrupted between receipt and allocation.
     # An API observation can only escalate a missing event, never activate cover.
     config = Gateway()
-    if not config.demo_enabled or not config.razorpay_webhook_secret:
+    if not config.accounts_enabled or not config.razorpay_webhook_secret:
         return
     with auth.connect() as conn:
         rows = conn.execute("""SELECT payment_id FROM payment_captures

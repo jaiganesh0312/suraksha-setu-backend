@@ -51,6 +51,7 @@ def probe(config, rows, lookup):
             timestamp = None
         return row["id"], paid, timestamp
 
+    leases = {r["id"]: r.get("probe_until") for r in rows}
     result = list(_workers.map(one, rows))
     if result:
         with auth.connect() as conn, conn.cursor() as cur:
@@ -58,9 +59,18 @@ def probe(config, rows, lookup):
                 """UPDATE checkouts SET checked_at=clock_timestamp(),lookup_failed=%s,
                 received_at=CASE WHEN %s THEN COALESCE(received_at,to_timestamp(%s),clock_timestamp())
                             ELSE received_at END
-                WHERE id=%s AND NOT paid""",
+                ,probe_until=CASE WHEN %s::timestamptz IS NULL THEN probe_until ELSE NULL END
+                WHERE id=%s AND NOT paid AND (%s::timestamptz IS NULL OR probe_until=%s)""",
                 [
-                    (paid is None, paid, timestamp, ref)
+                    (
+                        paid is None,
+                        paid,
+                        timestamp,
+                        leases[ref],
+                        ref,
+                        leases[ref],
+                        leases[ref],
+                    )
                     for ref, paid, timestamp in sorted(result)
                 ],
             )
@@ -90,7 +100,7 @@ def escalate(conn, customer=None):
 
 def reconcile(config, lookup, customer=None):
     interactive = customer is not None
-    if config.razorpay_key_id.startswith("rzp_test_") and config.razorpay_key_secret:
+    if config.configured:
         # A final sweep includes abandoned orders that expired before their first check.
         scope = (
             f"""c.customer_id=%s AND {RECENT}
@@ -105,10 +115,15 @@ def reconcile(config, lookup, customer=None):
         args = (key_hash(config), customer) if interactive else (key_hash(config),)
         with auth.connect() as conn, conn.cursor(row_factory=dict_row) as cur:
             rows = cur.execute(
-                f"""SELECT c.id,c.link,c.amount FROM checkouts c
+                f"""WITH batch AS (
+                SELECT c.id FROM checkouts c
                 WHERE {OPEN} AND c.gateway_key_hash=%s AND c.received_at IS NULL AND {scope}
+                  AND (c.probe_until IS NULL OR c.probe_until<clock_timestamp())
                 ORDER BY c.reported_at DESC NULLS LAST,c.checked_at NULLS FIRST,c.created_at DESC
-                LIMIT 12""",
+                LIMIT 12 FOR UPDATE OF c SKIP LOCKED)
+                UPDATE checkouts AS target SET probe_until=clock_timestamp()+interval '2 minutes'
+                FROM batch WHERE target.id=batch.id
+                RETURNING target.id,target.link,target.amount,target.probe_until""",
                 args,
             ).fetchall()
         probe(config, rows, lookup)

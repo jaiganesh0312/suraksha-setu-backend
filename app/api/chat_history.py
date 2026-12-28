@@ -4,10 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.auth import DB, Owner, demo_only
+from app.api.auth import DB, Owner, accounts_only
 from app.db import chat
 
-router = APIRouter(prefix="/me/chats", dependencies=[Depends(demo_only)])
+router = APIRouter(prefix="/me/chats", dependencies=[Depends(accounts_only)])
 
 
 @router.get("")
