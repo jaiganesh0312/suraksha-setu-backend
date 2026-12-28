@@ -450,21 +450,11 @@ def test_schedule_ranking(monkeypatch, field):
         data = production.corpus()
     hits = [data.children[data.exact_rows(field, [p])[0]] for p in data.catalog]
     groups = ranking.evidence(data, hits)
-    rows = {}
-    for hit in hits:
-        c = hit.chunk
-        value = c.text.split(" | ")[-1]
-        if field == "Room rent limit":
-            kind, token = (
-                ("unlimited", "")
-                if "no capping" in value
-                else ("percent", value.partition("%")[0])
-            )
-        elif field == "Sum Insured options":
-            kind, token = "INR", value.split()[1].rstrip(",")
-        else:
-            kind, token = "months", value.split()[0]
-        rows[c.plan_id] = [groups[c.plan_id].index(c), kind, token]
+    unit = {
+        "Room rent limit": "percent",
+        "Sum Insured options": "INR",
+        "Pre-existing disease waiting period": "months",
+    }[field]
 
     def response(name, payload):
         return {
@@ -484,7 +474,10 @@ def test_schedule_ranking(monkeypatch, field):
         "call",
         Mock(
             side_effect=[
-                response("record_values", {"order": "max", "rows": rows}),
+                response(
+                    "select_field",
+                    {"order": "max", "unit": unit, "field": field, "position": "first"},
+                ),
                 response("classify", classification),
             ]
         ),

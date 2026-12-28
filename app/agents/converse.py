@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 
 from app import aws
-from app.agents import execution, ranking
+from app.agents import execution, matrix, ranking
 from app.rag import production
 from app.safety import public
 
@@ -37,15 +37,15 @@ def tools(owner, catalog):
                 props["ranking"] = {
                     "type": "string",
                     "enum": ["side_by_side", "highest", "lowest", "best"],
-                    "description": "For a requested extreme or best coverage use highest, lowest or best. Otherwise side_by_side.",
+                    "description": "Use highest for the maximum or longest, lowest for the minimum or shortest, best for a preference. Otherwise side_by_side.",
                 }
         specs.append(
             {
                 "toolSpec": {
                     "name": name,
                     "description": {
-                        "search_policy_docs": "Search policy terms. Include tables by default.",
-                        "compare_plans": "Compare or rank plans. For which plans offer the best, highest or lowest benefit use [] to rank the entire catalog.",
+                        "search_policy_docs": "Look up policy facts and definitions without ranking plans. Include tables by default.",
+                        "compare_plans": "Compare or rank plans. Use for all superlatives including longest and shortest durations. Use [] to rank the entire catalog.",
                         "get_my_policies": "List signed-in member policies.",
                         "get_my_payments": "One complete read for ALL owned plans: every instalment, receipt, overdue amount, payment and premium balance. No plan selection needed.",
                     }[name],
@@ -118,6 +118,8 @@ Always call get_my_payments directly with {} for instalments, payment history, r
 This single call handles ALL plans. Never ask which plan, never list policies first.
 Only use get_my_policies for requests to list or inspect policies themselves.
 Always use compare_plans for comparisons and rankings, including which plans have the best, highest or lowest coverage.
+A question asking which plan has an extreme value is always a ranking, even for a period of time. Use compare_plans with ranking highest for longest and lowest for shortest.
+For rankings including tables or lists of codes use exactly one compare_plans call. Include all requested labels and codes together in one topic. Never split a list across calls.
 For a new catalog ranking ignore earlier plans, use plan_ids [] unless the current question explicitly restricts scope.
 Interpret misspellings in context. Preserve the requested dimension, basis and qualifying conditions.
 Use just the benefit name and measure as ranking topic. Preserve the requested direction in ranking. Use search_policy_docs for published terms, prices and directories.
@@ -268,8 +270,9 @@ def search_query(message, rewrite, data, ids):
     }
     if rewrite.strip().casefold() in labels:
         return message
-    lost_key = set(data.exact_rows(message, plans)).difference(
-        data.exact_rows(rewrite, plans)
+    lost_key = any(
+        set(data.exact_rows(message, [p])).difference(data.exact_rows(rewrite, [p]))
+        for p in plans
     )
     if message != rewrite and ("[REDACTED]" in rewrite or lost_key):
         return message if rewrite.strip() == "[REDACTED]" else f"{message}\n{rewrite}"
@@ -374,10 +377,26 @@ def respond(body, turns, owner, backend, emit):
     if rank:
         direction, topic, groups, expected = rank
         if groups.keys() == expected and len(expected) > 1:
-            decision = ranking.extract(
-                backend.synthesis_model, topic, direction, groups
+            result = matrix.compare(
+                backend.synthesis_model,
+                groups,
+                context["message"],
+                direction,
+                label,
+                local=public.mask_local(public.normalize(body.message)),
+                data=data,
             )
-            answer, sources = ranking.render(groups, decision, direction, label)
+            if result is not None:
+                answer, sources = result
+            else:
+                decision = ranking.extract(
+                    backend.synthesis_model,
+                    context["message"] + "\n" + topic,
+                    direction,
+                    groups,
+                    data,
+                )
+                answer, sources = ranking.render(groups, decision, direction, label)
             if answer:
                 emit(answer)
     elif evidence:
