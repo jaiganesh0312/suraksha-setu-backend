@@ -20,6 +20,8 @@ from app.rag.settings import settings as retrieval
 
 log = logging.getLogger(__name__)
 TTL = 300
+# Cover the full 180-second chat deadline, including mandatory rerank retries.
+LEASE_SECONDS = 195
 PREFIX = "suraksha:public:v7:"
 
 
@@ -140,7 +142,7 @@ class PublicCache:
         if self.available():
             try:
                 lock = self.redis.lock(
-                    key + ":lock", timeout=45, blocking_timeout=5, sleep=0.1
+                    key + ":lock", timeout=LEASE_SECONDS, blocking_timeout=5, sleep=0.1
                 )
                 if lock.acquire():
                     lease = lock

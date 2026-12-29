@@ -841,3 +841,22 @@ All downloads require the member session. Use `GET /me/documents/certificate/{po
 ## Claim filing and staff review
 
 Use fictional records only. Install the locked dependencies, Poppler (`pdftotext`) and the fonts described under member documents. Run `uv run python -m app.db.customers migrate` before starting an existing development database. A fresh seed includes the tables. The portal and API must run together. See [the claims workflow](docs/claims.md) for role setup, storage, review and test instructions.
+
+### Opt-in live portfolio checks
+
+Use a disposable local PostgreSQL schema whose name starts with `flow_`.
+Set its search path in `SURAKSHA_DATABASE_URL` and use an isolated Redis
+namespace and test S3 bucket. These checks incur AWS charges.
+
+- Run `uv run python -m evals.live_public_cache --live` with hosted document
+  chat, indexed policies and Redis enabled. It checks a cited ambulance
+  limit and a repeat cache hit per plan. It removes its temporary answer keys.
+- For `uv run python -m evals.live_portfolio --live`, enable email auth,
+  disable mock auth, set the environment to test, and enable claim AI.
+  Use separate email-authenticated member and officer sessions. First buy
+  each plan once with quarterly test net banking and wait for signed captures.
+  Supply the two tokens at the hidden prompts. The check reads payments,
+  schedules and PDFs, files fictional claims with wording PDFs as test
+  attachments, runs reviewer checks and requests more information.
+  It leaves the claims and S3 files for inspection. Revoke sessions and
+  remove the test uploads before disposing of the schema.
