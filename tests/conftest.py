@@ -8,6 +8,11 @@ def disable_live_chat(monkeypatch):
     from app.api import chat_runtime
 
     monkeypatch.setattr(chat_runtime, "cache", chat_runtime.PublicCache())
+    monkeypatch.setenv("EMAIL_AUTH_ENABLED", "false")
+    monkeypatch.setenv("EMAIL_USER", "")
+    monkeypatch.setenv("EMAIL_PASS", "")
+    monkeypatch.setenv("CLAIM_BUCKET", "")
+    monkeypatch.setenv("CLAIM_AI_ENABLED", "false")
     monkeypatch.setenv("CHAT_PDF_VECTORS", "false")
     monkeypatch.setenv("LLM_ENABLED", "false")
     monkeypatch.setenv("CHAT_ENABLED", "true")

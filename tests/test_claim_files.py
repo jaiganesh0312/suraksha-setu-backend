@@ -80,3 +80,38 @@ def test_partial_upload_is_removed(monkeypatch):
     client.delete_object.assert_called_once_with(
         Bucket="private-demo", Key=client.put_object.call_args_list[0].kwargs["Key"]
     )
+
+
+@pytest.mark.parametrize(
+    "parts,expected",
+    [
+        ([{"cashless": ["Reports"], "reimbursement": ["Receipts"]}], ["Receipts"]),
+        ([{"cashless": ["Reports"]}, {"reimbursement": ["Receipts"]}], ["Receipts"]),
+        (
+            [
+                {"cashless": []},
+                {"cashless": ["Reports"], "reimbursement": ["Receipts"]},
+            ],
+            [],
+        ),
+        ([{"cashless": [], "reimbursement": ["Receipts"], "unknown": []}], []),
+        ([{"cashless": ["Invalid"], "reimbursement": ["Receipts"]}], []),
+        ([{"reimbursement": ["Receipts"]}], []),
+    ],
+)
+def test_checklist_tool_parts(monkeypatch, parts, expected):
+    from app import aws
+    from app.api.claims import checklist
+
+    def call(*args, **kwargs):
+        assert "PRIVATE" not in str(kwargs)
+        blocks = [
+            {"toolUse": {"name": "document_checklist", "input": part}} for part in parts
+        ]
+        return {"stopReason": "tool_use", "output": {"message": {"content": blocks}}}
+
+    monkeypatch.setattr(aws, "call", call)
+    assert (
+        checklist("model", {"7.4": "public", "other": "PRIVATE"}, "reimbursement")
+        == expected
+    )

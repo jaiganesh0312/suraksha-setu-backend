@@ -83,7 +83,9 @@ def extract(model, topic, direction, groups, data=None):
     return decision
 
 
-def record(model, name, description, schema, instructions, payload):
+def record(
+    model, name, description, schema, instructions, payload, *, allow_split=False
+):
     spec = {"name": name, "description": description, "inputSchema": {"json": schema}}
     result = aws.call(
         "bedrock-runtime",
@@ -106,6 +108,17 @@ def record(model, name, description, schema, instructions, payload):
         for block in result["output"]["message"]["content"]
         if "toolUse" in block
     ]
+    if allow_split:
+        # Nova may emit one tool call per required field. Never overwrite a value.
+        merged = {}
+        for call in calls:
+            if not isinstance(call, dict) or call.get("name") != name:
+                return None
+            part = call.get("input")
+            if not isinstance(part, dict) or not part or merged.keys() & part.keys():
+                return None
+            merged.update(part)
+        return merged if merged.keys() == set(schema["required"]) else None
     return (
         calls[0].get("input")
         if len(calls) == 1 and calls[0].get("name") == name

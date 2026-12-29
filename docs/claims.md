@@ -27,7 +27,7 @@ Each change records actor, time, action and revision. Stale updates return 409. 
 
 ## Storage and assisted checks
 
-- Configure `CLAIM_BUCKET` with a private S3 bucket with public access blocked and scoped application permissions for GetObject and PutObject under `claims/`. Objects have random names, are encrypted at rest and are fetched through the authenticated API. No public URLs are returned. Use a separate bucket per environment. Development and test can use PostgreSQL byte storage when the bucket is unset. Other environments fail closed.
+- Configure `CLAIM_BUCKET` with a private S3 bucket with public access blocked and scoped application permissions for GetObject, PutObject and DeleteObject under `claims/`. Objects have random names, are encrypted at rest and are fetched through the authenticated API. No public URLs are returned. Use a separate bucket per environment. Development and test can use PostgreSQL byte storage when the bucket is unset. Other environments fail closed.
 - PDF, JPEG and PNG uploads are limited to 3 MiB each, 9 MiB and ten files per submission, 30 files per case. The JSON upload endpoint accepts up to 13,000,000 bytes including base64 encoding. Match the ingress cap. Validate the storage environment, implement malware scanning and reconcile orphaned S3 objects after failed transactions before using anything beyond fictional data. File format checks are not a malware scan.
 - Staff can compare local PDF text with the patient, provider and billed amount. The check examines the first three pages of at most five non-bank PDFs. Scans and images need manual verification. No upload, identity, record ID, private note or medical history is sent to Bedrock.
 - Set `CLAIM_AI_ENABLED=true` to enable optional paid Bedrock checklist generation on a reviewer's explicit check. Only the public wording is sent. The model selects categories for both channels, the server applies the applicable set locally and the existing member AI budget limits calls. When disabled, throttled or unavailable, the standard checklist remains available.
@@ -35,3 +35,21 @@ Each change records actor, time, action and revision. Stale updates return 409. 
 ## Verification
 
 Run `TEST_PGVECTOR=1 uv run python -m pytest -q` against the isolated local test database. The workflow test uses ten synthetic enrollments, simulated staff accounts and a mocked Bedrock response. The S3 contract is checked with a mock. No external funds transfer is part of these tests.
+
+### Live development check
+
+Run `uv run python -m evals.live_claim --live` from the backend directory.
+Use a local PostgreSQL database with the published policy index, development
+or test mode, mock phone access for the fictional reviewer, email authentication,
+SMTP credentials, hosted chat and `CLAIM_AI_ENABLED=true`. The script sends
+one real verification email to the configured sender. Enter its code at the
+hidden prompt. S3 and hosted inference can incur charges.
+
+Use a dedicated unversioned private development bucket. The test checks public
+access blocking, uploads a public fictional policy PDF, compares the downloaded
+bytes and verifies deletion. The test principal needs permission to inspect
+bucket settings and list the test object prefix. The script creates a fictional
+enrollment and reviewer in a rollback-only schema, checks OTP replay, attachment
+access, a reviewer document request, a cited chat answer and session revocation.
+It does not adjudicate a claim or transfer money. After interruption, check the
+development bucket for orphaned uploads.

@@ -2540,7 +2540,7 @@ def test_claim_lifecycle(client, monkeypatch):
     assert http.get(f, headers=other).status_code == 404
     assert http.get(f, headers=officer).content == catalog[code].read_bytes()
 
-    def ai(*args):
+    def ai(*args, **kwargs):
         assert "Private" not in str(args) and cid not in str(args)
         return {"cashless": ["Reports"]}
 

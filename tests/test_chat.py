@@ -162,6 +162,7 @@ def test_full_chat(monkeypatch):
     monkeypatch.setenv("LLM_ENABLED", "true")
     monkeypatch.setenv("LLM_PROVIDER", "bedrock")
     monkeypatch.setenv("LLM_ROUTES", "{}")
+    monkeypatch.setenv("CHAT_RERANK_REGION", "us-west-2")
     calls = []
 
     def fake(service, operation, **request):
@@ -170,6 +171,13 @@ def test_full_chat(monkeypatch):
         calls.append(operation.replace("_", "-"))
         if operation == "detect_pii_entities":
             return {"Entities": []}
+        if operation == "rerank":
+            return {
+                "results": [
+                    {"index": index, "relevanceScore": 1 / (1 + index)}
+                    for index in range(len(request["sources"]))
+                ]
+            }
         if operation == "invoke_model":
             return {
                 "body": BytesIO(
@@ -199,7 +207,7 @@ def test_full_chat(monkeypatch):
     monkeypatch.setattr("app.llm.bedrock.record", lambda data: None)
     with TestClient(app) as http:
         data = http.post("/chat", json={"message": row["question"]}).json()
-    assert calls == ["detect-pii-entities", "invoke-model", "converse"]
+    assert calls == ["detect-pii-entities", "invoke-model", "rerank", "converse"]
     assert data["citations"][0]["section"] == "3" and "300,000" in data["answer"]
 
 
