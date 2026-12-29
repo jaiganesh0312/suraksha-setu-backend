@@ -84,14 +84,14 @@ def seed_payments(cur, data):
     )
 
 
-def history_for(conn, owner, policy_id=None, *, limit=None, offset=0):
+def history_for(conn, owner, policy_id=None, *, payment_id=None, limit=None, offset=0):
     with conn.cursor(row_factory=dict_row) as cur:
         return cur.execute(
             """
             SELECT s.name AS plan_name,t.id,t.policy_id,t.installment_no,t.amount,t.status,t.paid_on
             FROM payments t JOIN policies p ON p.id=t.policy_id
             JOIN plans s ON s.id=p.plan_id
-            WHERE p.customer_id=%s AND (%s::text IS NULL OR p.id=%s)
+            WHERE p.customer_id=%s AND (%s::text IS NULL OR t.id=%s) AND (%s::text IS NULL OR p.id=%s)
             AND (%s::text[] IS NULL OR p.plan_id=ANY(%s))
               AND (t.paid_on IS NULL OR t.paid_on<=%s)
             ORDER BY t.paid_on DESC NULLS LAST,t.id
@@ -99,6 +99,8 @@ def history_for(conn, owner, policy_id=None, *, limit=None, offset=0):
         """,
             (
                 owner,
+                payment_id,
+                payment_id,
                 policy_id,
                 policy_id,
                 plan_ids(),

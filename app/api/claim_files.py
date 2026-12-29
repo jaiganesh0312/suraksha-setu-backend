@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import SettingsConfigDict
 
 from app.api.auth import AuthSettings
+from app.resources import shared_client
 
 
 class Settings(AuthSettings):
@@ -96,10 +97,13 @@ def storage(operation, key, data=None):
     if not bucket:
         raise HTTPException(503, "Private claim storage is unavailable.")
     try:
-        client = boto3.client(
-            "s3",
-            config=Config(
-                connect_timeout=3, read_timeout=6, retries={"total_max_attempts": 2}
+        client = shared_client(
+            "claims",
+            lambda: boto3.client(
+                "s3",
+                config=Config(
+                    connect_timeout=3, read_timeout=6, retries={"total_max_attempts": 2}
+                ),
             ),
         )
         if operation == "put":
@@ -113,9 +117,11 @@ def storage(operation, key, data=None):
         elif operation == "delete":
             client.delete_object(Bucket=bucket, Key=key)
         else:
-            return client.get_object(Bucket=bucket, Key=key)["Body"].read(
-                3 * 1024**2 + 1
-            )
+            body = client.get_object(Bucket=bucket, Key=key)["Body"]
+            try:
+                return body.read(3 * 1024**2 + 1)
+            finally:
+                body.close()
     except (ClientError, BotoCoreError, OSError):
         raise HTTPException(503, "Private claim storage is unavailable.") from None
 

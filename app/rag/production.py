@@ -4,13 +4,13 @@ import argparse
 import hashlib
 import time
 from collections import Counter, defaultdict
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from string import punctuation
 
 from app.aws import ServiceUnavailable
 from app.db import policies
+from app.resources import workers
 
 from . import documents, embed, rerank
 from .chunk import PolicyChunk
@@ -301,7 +301,6 @@ def publish(data):
 
 
 FILTER = "revision=%s AND plan_id=ANY(%s) AND (%s OR chunk_type <> 'table')"
-POOL = ThreadPoolExecutor(6)
 
 
 def search(data, query, ids, tables, compare, region):
@@ -351,7 +350,9 @@ def search(data, query, ids, tables, compare, region):
                 time.sleep(delay)
 
     plans = list(ids or data.catalog)
-    groups = POOL.map(scope, [[p] for p in plans] if compare else [plans])
+    groups = workers("policy-search", 6).map(
+        scope, [[p] for p in plans] if compare else [plans]
+    )
     pools = list(groups)
     # Bound a single rerank request and reserve an equal share for every plan.
     width = min(40, 100 // len(pools))

@@ -599,3 +599,33 @@ def test_same_currency_different_time_bases_and_attached_exceptions():
     answer, _ = ranking.render(groups, decision, "highest", converse.label)
     assert "do not establish" in answer
     assert "Prior approval required" in answer
+
+
+def test_disconnect_closes_bedrock_stream(monkeypatch):
+    from threading import Event
+
+    from app import aws
+
+    class Stream:
+        closed = False
+
+        def __iter__(self):
+            yield {"contentBlockDelta": {"delta": {"text": "partial"}}}
+            pytest.fail("stream continued")
+
+        def close(self):
+            self.closed = True
+
+    stream = Stream()
+    monkeypatch.setattr(aws, "call", lambda *args, **kwargs: {"stream": stream})
+    flag = Event()
+    token = aws.disconnect.set(flag)
+    try:
+        flag.set()
+        with pytest.raises(aws.Disconnected):
+            converse.synthesize(
+                "model", ["room"], [corpus().children[0].chunk], False, lambda x: None
+            )
+        assert stream.closed
+    finally:
+        aws.disconnect.reset(token)

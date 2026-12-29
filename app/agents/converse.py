@@ -263,6 +263,7 @@ Mark gaps as unknown. Never advise medically or decide claims. If unsupported re
     stream = result["stream"]
     try:
         for event in stream:
+            aws.check_connected()
             if "contentBlockDelta" in event:
                 pending += event["contentBlockDelta"]["delta"]["text"]
                 while "\n" in pending:

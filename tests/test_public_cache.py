@@ -179,3 +179,56 @@ def test_pdf_code_and_number_bypass(workers, monkeypatch):
             ).json()["status"]
             == "answered"
         )
+
+
+def test_hosted_guest_cache_isolation(monkeypatch):
+    from contextlib import nullcontext
+
+    from app.agents import converse
+    from app.api import auth
+
+    monkeypatch.setenv("LLM_ENABLED", "true")
+    monkeypatch.setenv("MOCK_AUTH_ENABLED", "true")
+    reserve = Mock(return_value=True)
+    monkeypatch.setattr(chat_runtime, "allow_ai", reserve)
+    monkeypatch.setattr(auth, "connect", lambda: nullcontext(None))
+    monkeypatch.setattr(auth, "owner", lambda *_: "member")
+
+    def respond(body, turns, owner, backend, emit):
+        result = answer()
+        result.path = "policy"
+        if owner:
+            result.answer = "Account-specific reply"
+        backend.redacted = "sensitive" in body.message
+        return result, "restricted" in body.message
+
+    mock = Mock(side_effect=respond)
+    monkeypatch.setattr(converse, "respond", mock)
+    with TestClient(app) as client:
+        query = {"message": "What is covered by Aarogya Essential?"}
+        assert client.post("/chat", json=query).json()["answer"] == "Public clause"
+        stream = client.post(
+            "/chat", json=query, headers={"Accept": "text/event-stream"}
+        )
+        assert "event: done" in stream.text and "Public clause" in stream.text
+        assert reserve.call_count == mock.call_count == 1
+        assert (
+            client.post(
+                "/chat", json=query, headers={"Authorization": "Bearer member"}
+            ).json()["answer"]
+            == "Account-specific reply"
+        )
+        assert client.post("/chat", json=query).json()["answer"] == "Public clause"
+        assert mock.call_count == 2
+        for message in [
+            "my policy",
+            "pay_fixture",
+            "sensitive case",
+            "restricted case",
+        ]:
+            before = mock.call_count
+            for _ in range(2):
+                assert (
+                    client.post("/chat", json={"message": message}).status_code == 200
+                )
+            assert mock.call_count == before + 2

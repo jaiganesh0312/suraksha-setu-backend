@@ -277,6 +277,14 @@ def payment_history(conn: DB, customer: Owner, page: Pagination):
     )
 
 
+@router.get("/me/payments/{payment_id}")
+def payment_detail(payment_id: str, conn: DB, customer: Owner):
+    rows = history_for(conn, customer, payment_id=payment_id, limit=1)
+    if not rows:
+        raise HTTPException(404, "Payment unavailable.")
+    return {"payment": rows[0]}
+
+
 @router.get("/me/profile")
 def profile(conn: DB, customer: Owner, page: Pagination):
     from psycopg.rows import dict_row

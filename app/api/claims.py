@@ -210,7 +210,7 @@ def scope(staff):
 def inbox(conn: DB, user: Owner):
     with conn.cursor(row_factory=dict_row) as cur:
         updates = cur.execute(
-            """SELECT c.id,c.status,e.note,e.action,e.recorded_at,s.name AS plan_name"""
+            """SELECT c.id,c.status,e.revision,e.note,e.action,e.recorded_at,s.name AS plan_name"""
             + BASE
             + """JOIN claim_events e ON e.claim_id=c.id AND e.revision=x.revision
             WHERE p.customer_id=%s ORDER BY x.updated_at DESC LIMIT 5""",

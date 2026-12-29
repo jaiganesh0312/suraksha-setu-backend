@@ -34,7 +34,8 @@ class CacheSettings(BaseSettings):
 def eligible(result):
     return (
         result.status == "answered"
-        and result.path in {"rule", "local", "generation", "documents"}
+        and result.path
+        in {"rule", "local", "generation", "documents", "policy", "compare_plans"}
         and bool(result.citations)
         and not result.branches
         and result.ticket is None
@@ -128,7 +129,7 @@ class PublicCache:
             if len(self.entries) > 256:
                 self.entries.popitem(last=False)
 
-    def resolve(self, key, compute, trace):
+    def resolve(self, key, compute, trace, *, may_store=None):
         """Coalesce concurrent misses with a bounded, owner-checked lease."""
         result = self.read(key)
         if result is not None:
@@ -152,7 +153,9 @@ class PublicCache:
                     trace.cache = "hit"
                     return result
             result = compute()
-            if not self.available() or lease is not None:
+            if (not self.available() or lease is not None) and (
+                may_store is None or may_store(result)
+            ):
                 self.write(key, result)
             return result
         finally:

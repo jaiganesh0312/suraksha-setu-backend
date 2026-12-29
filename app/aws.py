@@ -3,7 +3,8 @@
 import logging
 import os
 import re
-from threading import BoundedSemaphore, Lock
+from contextvars import ContextVar
+from threading import BoundedSemaphore, Event, Lock
 
 import boto3
 from botocore.config import Config
@@ -41,7 +42,21 @@ def client(service, region=None):
         return _clients[key]
 
 
+disconnect: ContextVar[Event | None] = ContextVar("disconnect", default=None)
+
+
+class Disconnected(Exception):
+    """The stream consumer has gone away."""
+
+
+def check_connected():
+    flag = disconnect.get()
+    if flag is not None and flag.is_set():
+        raise Disconnected()
+
+
 def call(service, operation, **params):
+    check_connected()
     # Avoid an unbounded queue when AWS is slow. Preserve the normal fallback path.
     if not _slots.acquire(timeout=0.25):
         log.warning("AWS %s.%s capacity exhausted", service, operation)

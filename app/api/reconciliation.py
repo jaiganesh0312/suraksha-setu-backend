@@ -1,7 +1,6 @@
 """Read-only gateway observations. Only signed webhook processing can credit a policy."""
 
 import hashlib
-from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
 from fastapi import Depends, HTTPException
@@ -10,8 +9,7 @@ from psycopg.rows import dict_row
 
 from app.api import auth
 from app.db.customers import open_ticket
-
-_workers = ThreadPoolExecutor(max_workers=6, thread_name_prefix="gateway-status")
+from app.resources import workers
 
 
 def short_owner(
@@ -52,7 +50,7 @@ def probe(config, rows, lookup):
         return row["id"], paid, timestamp
 
     leases = {r["id"]: r.get("probe_until") for r in rows}
-    result = list(_workers.map(one, rows))
+    result = list(workers("gateway-status", 6).map(one, rows))
     if result:
         with auth.connect() as conn, conn.cursor() as cur:
             cur.executemany(

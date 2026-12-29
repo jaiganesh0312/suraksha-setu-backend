@@ -18,12 +18,15 @@ ConverseStream. The latter defaults to APAC Nova Pro. Amazon Rerank v1 runs
 in `CHAT_RERANK_REGION` (default us-west-2). Review regional data transfer
 before enabling hosted chat. Comprehend receives locally masked questions.
 Only redacted questions and public wording go to retrieval and generation.
-Member tools use the verified session and render account data locally. All
-hosted turns bypass the public response cache. Claims and ticket creation
+Member tools use the verified session and render account data locally. Only cited standalone guest policy answers are eligible for the five-minute cache.
+The key hashes the normalized question, plan scope, model settings and document revisions.
+Authenticated requests, saved history and locally detected private questions skip lookups.
+Detector-redacted inputs, account tool results and abstentions never populate the cache.
+Cache hits use no model calls or AI quota. Claims and ticket creation
 remain separate from the four hosted read tools.
 
 Hosted retrieval always uses its own HNSW index. The legacy settings
-`POLICY_HNSW`, `CHAT_REDIS_URL`, `CHAT_CACHE_NAMESPACE` and `CHAT_INTENT_MODEL_*`
+`POLICY_HNSW` and `CHAT_INTENT_MODEL_*`
 have no effect on hosted answers. The startup log identifies this mode.
 For claim storage, grant the service permission to read, write and delete
 objects under the private bucket's `claims/` prefix. Failed transactions

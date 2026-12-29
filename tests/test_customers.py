@@ -10,6 +10,7 @@ from app.api import auth
 from app.db.customers import seed
 from app.db.policies import connect
 from app.main import app
+from app.resources import gateway_client
 
 
 def test_disabled_by_default(monkeypatch):
@@ -1316,7 +1317,7 @@ def test_portal_checkout(client, monkeypatch):
             request=httpx.Request("POST", url),
         )
 
-    monkeypatch.setattr(httpx, "post", create)
+    monkeypatch.setattr(gateway_client(), "post", create)
     for age, status in [(49, 422), (81, 422), (50, 200)]:
         assert (
             http.post(
@@ -1375,7 +1376,7 @@ def test_portal_checkout(client, monkeypatch):
             },
         )
 
-    monkeypatch.setattr(httpx, "get", paid_order)
+    monkeypatch.setattr(gateway_client(), "get", paid_order)
     assert http.get("/me/checkout/pending", headers=other).json() == {"pending": []}
     (pending,) = http.get("/me/checkout/pending", headers=headers).json()["pending"]
     assert pending["amount"] == 30800
@@ -1456,7 +1457,9 @@ def test_email_access(client, monkeypatch):
     assert verify(email, code).status_code == 401
     other = "user@sub.example.com"
     assert issue(other).json() == {"expires_in": 300}
-    assert issue(other).status_code == 429
+    limited = issue(other)
+    assert limited.status_code == 429
+    assert 0 < int(limited.headers["retry-after"]) <= 60
     assert len(sent) == 1 and sent[0][0] == other
     assert (
         verify(other, f"{(int(sent[0][1]) + 1) % 1000000:06d}", "register").status_code
@@ -1512,7 +1515,7 @@ def test_checkout_key_rotation(client, monkeypatch):
             },
         )
 
-    monkeypatch.setattr(httpx, "post", create)
+    monkeypatch.setattr(gateway_client(), "post", create)
 
     def checkout():
         result = http.post(
@@ -1562,7 +1565,7 @@ def test_billing_choices(
             json={"id": "order_" + kwargs["json"]["receipt"], **kwargs["json"]},
         )
 
-    monkeypatch.setattr(httpx, "post", create)
+    monkeypatch.setattr(gateway_client(), "post", create)
     monkeypatch.setattr("app.api.checkout.gateway_paid", lambda *args: False)
 
     def buy(code, freq):
@@ -2320,6 +2323,11 @@ def test_member_documents_all_ten(client, monkeypatch, tmp_path):
             "SELECT policy_id FROM payments WHERE id=%s", (ref,)
         ).fetchone()[0]
         assert policy.startswith("POL") and policy != "POL" + ref
+        detail = "/me/payments/" + ref
+        assert http.get(detail).status_code == 401
+        assert http.get(detail, headers=other).status_code == 404
+        assert http.get(detail + "?owner=other", headers=owner).status_code == 422
+        assert http.get(detail, headers=owner).json()["payment"]["policy_id"] == policy
         for kind in ("receipt", "certificate", "wording"):
             url = f"/me/documents/{kind}/" + (ref if kind == "receipt" else policy)
             assert http.get(url).status_code == 401
@@ -2561,6 +2569,8 @@ def test_claim_lifecycle(client, monkeypatch):
     act(finance, 8, "settle", 409, reference="TX-" + code)
     act(finance, 8, "settle", reference="TX-final")
     act(owner, 9, "grievance", note="Check transfer")
+    update = http.get("/me/cases", headers=owner).json()["updates"][0]
+    assert update["id"] == cid and update["revision"] == 10
     outcome = http.get(url, headers=owner).json()
     assert "Reviewed" in outcome["note"]
     assert "Check transfer" in outcome["events"][0]["note"]

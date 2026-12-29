@@ -7,6 +7,7 @@ import subprocess
 from contextlib import nullcontext
 from datetime import datetime
 from functools import lru_cache
+from threading import Event
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID
@@ -19,6 +20,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app import aws
 from app.agents import escalation, execution, routing
 from app.api import auth, chat_runtime, payment_chat, plan_advice
 from app.db import chat as history
@@ -198,6 +200,7 @@ class ChatService:
         # ChatService is request-scoped. Reuse a detector result only for
         # identical inputs within this request.
         settings = ChatSettings()
+        self.redacted = False
         self.synthesis_model = settings.synthesis_model
         self.local_enabled = settings.enabled
 
@@ -210,7 +213,9 @@ class ChatService:
             if not authorize():
                 raise ModelError("Local search only")
             with self.trace.stage("redaction"):
-                return public.redact(text)
+                masked = public.redact(text)
+                self.redacted |= masked != text or "[REDACTED]" in masked
+                return masked
 
         self.authorize = authorize
         self.redact = redact
@@ -335,6 +340,7 @@ async def chat(
 
         async def events():
             send, receive = anyio.create_memory_object_stream(16)
+            disconnected = Event()
 
             async def produce():
                 async with send:
@@ -342,6 +348,7 @@ async def chat(
                     def push(delta):
                         anyio.from_thread.run(send.send, ("delta", delta))
 
+                    aws.disconnect.set(disconnected)
                     try:
                         result = await anyio.to_thread.run_sync(
                             run, push, limiter=limiter
@@ -352,7 +359,11 @@ async def chat(
                             ("error", {"status": exc.status_code, "detail": exc.detail})
                         )
 
-                    except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+                    except (
+                        aws.Disconnected,
+                        anyio.BrokenResourceError,
+                        anyio.ClosedResourceError,
+                    ):
                         return
                     except Exception as exc:  # noqa: BLE001 - SSE headers already sent
                         trace = request.state.trace
@@ -374,8 +385,12 @@ async def chat(
 
             async with anyio.create_task_group() as group, receive:
                 group.start_soon(produce)
-                async for event, payload in receive:
-                    yield f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+                try:
+                    async for event, payload in receive:
+                        yield f"event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+                finally:
+                    disconnected.set()
 
         return StreamingResponse(
             events(),
@@ -418,14 +433,66 @@ def handle_chat(body, request, credentials, response, backend, emit=None):
                 raise HTTPException(401, "Sign in again.")
             with auth.connect() as conn:
                 owner = auth.owner(conn, credentials)
-        if not backend.authorize():
-            if backend.trace.ai == "meter_unavailable":
-                raise unavailable()
-            raise HTTPException(429, "AI turn limit reached. Please try again later.")
-        try:
+        private = False
+
+        def compute():
+            nonlocal private
+            if not backend.authorize():
+                if backend.trace.ai == "meter_unavailable":
+                    raise unavailable()
+                raise HTTPException(
+                    429, "AI turn limit reached. Please try again later."
+                )
             result, private = converse.respond(
                 body, turns, owner, backend, emit or (lambda _: None)
             )
+            return result
+
+        key = None
+        if (
+            not credentials
+            and not owner
+            and not turns
+            and not body.save_history
+            and not body.benefit_context
+            and not public.blocked(text)
+            and not public.PII.search(text)
+            and not public.PERSONAL.search(text)
+            and not {"my", "mine", "our", "me", "i", "we"}.intersection(
+                re.findall(r"\w+", text.casefold())
+            )
+        ):
+            try:
+                key = chat_runtime.cache.key(
+                    text,
+                    (
+                        "hosted-v1",
+                        backend.cache_profile,
+                        backend.synthesis_model,
+                        body.plan_context,
+                    ),
+                    documents.catalog().values(),
+                )
+            except OSError:
+                logging.getLogger(__name__).warning(
+                    "Hosted cache fingerprint unavailable"
+                )
+        try:
+            if key:
+                result = chat_runtime.cache.resolve(
+                    key,
+                    compute,
+                    backend.trace,
+                    may_store=lambda r: (
+                        not private
+                        and not backend.redacted
+                        and r.path in {"policy", "compare_plans"}
+                    ),
+                )
+                if backend.trace.cache == "hit" and emit:
+                    emit(result.answer)
+            else:
+                result = compute()
         except (
             ValueError,
             TypeError,

@@ -7,7 +7,14 @@ import pytest
 from fastapi import HTTPException
 from PIL import Image
 
+from app import resources
 from app.api import claim_files as files
+
+
+@pytest.fixture(autouse=True)
+def release_storage():
+    yield
+    resources.close()
 
 
 def test_private_storage(monkeypatch):
@@ -43,6 +50,7 @@ def test_private_storage(monkeypatch):
     row = {"object_key": obj, "digest": sha256(data).hexdigest()}
     client.get_object.return_value = {"Body": BytesIO(data)}
     assert files.read(row) == data
+    assert client.get_object.return_value["Body"].closed
     client.get_object.return_value = {"Body": BytesIO(b"wrong")}
     with pytest.raises(HTTPException) as error:
         files.read(row)

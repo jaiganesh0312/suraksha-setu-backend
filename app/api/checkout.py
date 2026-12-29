@@ -20,6 +20,7 @@ from app.db.customers import open_ticket
 from app.db.payments import COUNTS, schedule, summaries_for, today
 from app.db.plan_scope import plan_ids
 from app.rag import documents
+from app.resources import gateway_client
 
 router = APIRouter()
 
@@ -131,7 +132,7 @@ def check_overlap(conn, customer, plan, day):
 def gateway_paid(config, reference, order_id, amount, details=None):
     """Read-only status for the UI. Only the signed webhook can post a payment."""
     try:
-        response = httpx.get(
+        response = gateway_client().get(
             "https://api.razorpay.com/v1/orders/" + order_id,
             auth=(config.razorpay_key_id, config.razorpay_key_secret),
             timeout=5,
@@ -149,7 +150,7 @@ def gateway_paid(config, reference, order_id, amount, details=None):
             if details is not None:
                 # A missing timestamp must never hide a confirmed gateway payment.
                 try:
-                    payments = httpx.get(
+                    payments = gateway_client().get(
                         f"https://api.razorpay.com/v1/orders/{order_id}/payments",
                         auth=(config.razorpay_key_id, config.razorpay_key_secret),
                         timeout=3,
@@ -318,7 +319,7 @@ def checkout(body: Order, customer: Customer):
 
 def create_order(config, amount, reference):
     try:
-        result = httpx.post(
+        result = gateway_client().post(
             "https://api.razorpay.com/v1/orders",
             auth=(config.razorpay_key_id, config.razorpay_key_secret),
             timeout=10,

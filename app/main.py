@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
+from app import resources
 from app.api.auth import router as customer_router
 from app.api.body_limit import ClaimBodyLimit
 from app.api.chat import ChatSettings, router
@@ -47,8 +48,8 @@ async def sweep():
 async def lifespan(app):
     if retrieval.documents_only and ChatSettings().enabled and ModelSettings().enabled:
         logging.getLogger("uvicorn.error").info(
-            "Hosted document chat uses native tools, HNSW and uncached replies. "
-            "CHAT_REDIS_URL, CHAT_CACHE_NAMESPACE, CHAT_INTENT_MODEL_* and POLICY_HNSW apply only to legacy retrieval."
+            "Hosted document chat uses native tools, HNSW and public guest caching. "
+            "CHAT_INTENT_MODEL_* and POLICY_HNSW apply only to legacy retrieval."
         )
     await run_in_threadpool(documents.preload)
     app.state.chat_limiter = chat_limiter()
@@ -59,6 +60,7 @@ async def lifespan(app):
         finally:
             worker.cancel()
             await asyncio.gather(worker, return_exceptions=True)
+            await run_in_threadpool(resources.close)
             await run_in_threadpool(cache.close)
             await run_in_threadpool(close_pool)
 

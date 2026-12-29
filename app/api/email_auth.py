@@ -159,7 +159,17 @@ def issue(body: Annotated[Address, Depends(limit_requests)]):
             ),
         ).fetchone()
         if not issued:
-            raise HTTPException(429, "Wait one minute before requesting another code.")
+            remaining = conn.execute(
+                """SELECT greatest(1,ceil(extract(epoch FROM
+                issued_at+interval '60 seconds'-clock_timestamp())))::int
+                FROM email_challenges WHERE email=%s""",
+                (body.email,),
+            ).fetchone()[0]
+            raise HTTPException(
+                429,
+                f"Please wait {remaining} seconds before requesting another code.",
+                headers={"Retry-After": str(remaining)},
+            )
     try:
         deliver(body.email, code)
     except Exception:

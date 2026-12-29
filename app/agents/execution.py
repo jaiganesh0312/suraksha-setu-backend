@@ -1,16 +1,15 @@
 """Request-local agent handlers. Never pass account records into model prompts."""
 
 import re
-from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 
 from app.agents.routing import split_request
 from app.api import payment_chat
 from app.mcp_server import server
 from app.rag.resolver import ClarificationRequired
+from app.resources import workers
 
 # Limit simultaneous blocking operations across requests. Each tool owns a connection.
-_POOL = ThreadPoolExecutor(max_workers=8, thread_name_prefix="chat-read")
 TOOLS = {
     "claims": "get_claim_status",
     "my_policy": "get_policy",
@@ -133,5 +132,9 @@ def dispatch(plan, text, handler):
     jobs = []
     for intent in plan.ready:
         question = " ".join(part for label, part in parts if label == intent)
-        jobs.append(_POOL.submit(copy_context().run, handler, intent, question))
+        jobs.append(
+            workers("chat-read", 8).submit(
+                copy_context().run, handler, intent, question
+            )
+        )
     return [job.result() for job in jobs]

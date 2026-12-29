@@ -3,6 +3,7 @@ from time import sleep
 from unittest.mock import Mock
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.api import chat, chat_runtime, claim_files, email_auth, member_documents
@@ -127,3 +128,19 @@ def test_production_transport_has_no_implicit_loopback():
     assert security.enable_dns_rebinding_protection
     assert security.allowed_hosts == ["portal.example.com"]
     assert security.allowed_origins == ["https://portal.example.com"]
+
+
+def test_worker_and_gateway_lifetimes():
+    from app import resources
+
+    pool = resources.workers("fixture", 1)
+    client = resources.gateway_client()
+    assert resources.gateway_client() is client
+    assert resources.workers("fixture", 1) is pool
+    resources.close()
+    assert client.is_closed
+    with pytest.raises(RuntimeError):
+        pool.submit(lambda: None)
+    with TestClient(app):
+        assert resources.workers("fixture", 1).submit(lambda: 42).result() == 42
+        assert not resources.gateway_client().is_closed
