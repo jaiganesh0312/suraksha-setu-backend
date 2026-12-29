@@ -3,6 +3,7 @@
 import argparse
 import base64
 from contextlib import ExitStack, closing, contextmanager
+from contextvars import ContextVar
 from getpass import getpass
 from unittest.mock import patch
 from uuid import uuid4
@@ -30,6 +31,10 @@ def temporary_claims(s3):
         "Use an unversioned test bucket",
     )
     storage = claim_files.storage
+    pool_connection = auth.connect
+    # The TestClient portal copies the caller context into each request. Its
+    # lifespan sweep runs independently and must never join a request savepoint.
+    in_run = ContextVar("in_claim_evaluation", default=False)
 
     def remove(key):
         s3.delete_object(Bucket=bucket, Key=key)
@@ -42,12 +47,16 @@ def temporary_claims(s3):
 
         @contextmanager
         def session():
+            if not in_run.get():
+                with pool_connection() as connection:
+                    yield connection
+                return
             with db.transaction():
                 yield db
 
         def tracked(operation, key, data=None):
             result = storage(operation, key, data)
-            if operation == "put":
+            if operation == "put" and in_run.get():
                 cleanup.callback(remove, key)
             return result
 
@@ -55,7 +64,11 @@ def temporary_claims(s3):
             patch.object(auth, "connect", session),
             patch.object(claim_files, "storage", tracked),
         ):
-            yield
+            token = in_run.set(True)
+            try:
+                yield
+            finally:
+                in_run.reset(token)
 
 
 def verify(http, member, reviewer, s3, policy):

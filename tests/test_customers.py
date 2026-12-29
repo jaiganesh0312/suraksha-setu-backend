@@ -2598,3 +2598,25 @@ def test_claim_lifecycle(client, monkeypatch):
         ).fetchone()[0]
         == 1
     )
+
+
+def test_live_claim_fixture_isolates_background_worker(monkeypatch):
+    from contextvars import Context
+    from types import SimpleNamespace
+
+    from evals.live_portfolio import temporary_claims
+
+    if os.getenv("TEST_PGVECTOR") != "1":
+        pytest.skip("requires local PostgreSQL")
+    monkeypatch.setenv("CLAIM_BUCKET", "unused")
+    s3 = SimpleNamespace(get_bucket_versioning=lambda **kwargs: {})
+
+    def connection_id():
+        with auth.connect() as conn:
+            return conn.info.backend_pid
+
+    with temporary_claims(s3), auth.connect() as request:
+        assert connection_id() == request.info.backend_pid
+        # A sweep starts in the lifespan context, outside the test request.
+        assert Context().run(connection_id) != request.info.backend_pid
+        assert request.execute("SELECT 1").fetchone() == (1,)

@@ -53,3 +53,29 @@ enrollment and reviewer in a rollback-only schema, checks OTP replay, attachment
 access, a reviewer document request, a cited chat answer and session revocation.
 It does not adjudicate a claim or transfer money. After interruption, check the
 development bucket for orphaned uploads.
+
+### Live lifecycle across all ten plans
+
+Use a disposable local PostgreSQL schema with a name starting with
+`flow_claims_`. Set the database search path to that schema. Enable email
+authentication, disable mock authentication and use the test environment.
+Use five distinct fictional accounts. Assign one officer, one senior reviewer
+and one finance user. Leave the member and the second customer without staff
+roles. Enroll the member once in each current plan, with cover starting at
+least two days ago and at least ₹18,500 of remaining base cover per policy.
+Use the standard senior threshold above ₹10,000, a private unversioned test
+bucket and enabled Bedrock claim checks.
+
+Run `uv run python -m evals.live_claim_lifecycle --live` and supply the five
+session tokens at the hidden prompts. The check incurs S3 and Bedrock charges.
+It runs three scripted cases per policy.
+
+- Request more evidence, approve a reimbursement in full, record settlement and close.
+- Reject a cashless claim, appeal with evidence, partially approve on senior review, record settlement and close.
+- Escalate a case, uphold rejection after appeal and open a grievance.
+
+The test uses fictional decisions and transfer references. It checks workflow
+permissions, history, letters and cover accounting. It does not assess whether
+a real medical expense is covered or send money. Each policy runs in a
+rollback transaction. The runner verifies deletion of its test uploads on
+exit. After a forced interruption check the bucket for leftover objects.
