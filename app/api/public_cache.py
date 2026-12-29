@@ -5,8 +5,9 @@ import logging
 from collections import OrderedDict
 from hashlib import sha256
 from threading import Lock
-from time import monotonic
+from time import monotonic, sleep
 
+from fastapi import HTTPException
 from pydantic import SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis import Redis
@@ -14,6 +15,7 @@ from redis.backoff import NoBackoff
 from redis.exceptions import RedisError
 from redis.retry import Retry
 
+from app import aws
 from app.rag.chunk import registry
 from app.rag.revisions import revision
 from app.rag.settings import settings as retrieval
@@ -22,6 +24,7 @@ log = logging.getLogger(__name__)
 TTL = 300
 # Cover the full 180-second chat deadline, including mandatory rerank retries.
 LEASE_SECONDS = 195
+WAIT_SECONDS = 170
 PREFIX = "suraksha:public:v7:"
 
 
@@ -141,11 +144,28 @@ class PublicCache:
         lease = None
         if self.available():
             try:
-                lock = self.redis.lock(
-                    key + ":lock", timeout=LEASE_SECONDS, blocking_timeout=5, sleep=0.1
-                )
-                if lock.acquire():
-                    lease = lock
+                lock = self.redis.lock(key + ":lock", timeout=LEASE_SECONDS)
+                deadline = monotonic() + WAIT_SECONDS
+                delay = 0.1
+                while self.available():
+                    aws.check_connected()
+                    if lock.acquire(blocking=False):
+                        lease = lock
+                        break
+                    # Read before retrying so followers need not acquire in turn.
+                    result = self.read(key)
+                    if result is not None:
+                        trace.cache = "hit"
+                        return result
+                    remaining = deadline - monotonic()
+                    if remaining <= 0:
+                        raise HTTPException(
+                            503,
+                            "This answer is still being prepared. Please retry.",
+                            headers={"Retry-After": "5"},
+                        )
+                    sleep(min(delay, remaining))
+                    delay = min(1.0, delay * 2)
             except RedisError:
                 self.pause()
         try:
@@ -154,6 +174,7 @@ class PublicCache:
                 if result is not None:
                     trace.cache = "hit"
                     return result
+            aws.check_connected()
             result = compute()
             if (not self.available() or lease is not None) and (
                 may_store is None or may_store(result)

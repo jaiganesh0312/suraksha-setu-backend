@@ -22,7 +22,12 @@ Member tools use the verified session and render account data locally. Only cite
 The key hashes the normalized question, plan scope, model settings and document revisions.
 Authenticated requests, saved history and locally detected private questions skip lookups.
 Detector-redacted inputs, account tool results and abstentions never populate the cache.
-Cache hits use no model calls or AI quota. Claims and ticket creation
+Cache hits use no model calls or AI quota. With healthy Redis, one worker holds
+a 195-second lease for a cold key. Other requests check for the answer with
+backoff and can take over after the lease is released without a result. They
+wait up to 170 seconds before returning a retryable 503 within the proxy's
+180-second deadline. A Redis outage falls back to independent local caches.
+Claims and ticket creation
 remain separate from the four hosted read tools.
 
 Hosted retrieval always uses its own HNSW index. The legacy settings

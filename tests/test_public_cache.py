@@ -232,3 +232,64 @@ def test_hosted_guest_cache_isolation(monkeypatch):
                     client.post("/chat", json={"message": message}).status_code == 200
                 )
             assert mock.call_count == before + 2
+
+
+def test_slow_public_miss_has_one_compute_across_workers(workers):
+    key = workers[0].key("slow public request", False)
+    barrier = Barrier(6)
+    traces = [chat_runtime.Trace() for _ in range(6)]
+
+    def slow():
+        sleep(5.5)  # Longer than the old lock acquisition timeout.
+        return answer()
+
+    compute = Mock(side_effect=slow)
+
+    def request(i):
+        barrier.wait(timeout=5)
+        return workers[i % 2].resolve(key, compute, traces[i])
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        assert list(pool.map(request, range(6))) == [answer()] * 6
+    compute.assert_called_once()
+    assert sum(trace.cache == "hit" for trace in traces) == 5
+    assert not workers[0].redis.exists(key + ":lock")
+
+
+def test_wait_timeout_never_starts_duplicate_work(workers, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.api import public_cache
+
+    first, second = workers
+    key = first.key("busy", False)
+    monkeypatch.setattr(public_cache, "WAIT_SECONDS", 0.05)
+    compute = Mock(return_value=answer())
+    with first.redis.lock(key + ":lock", timeout=10) as owner:
+        with pytest.raises(HTTPException) as caught:
+            second.resolve(key, compute, chat_runtime.Trace())
+        assert caught.value.status_code == 503
+        assert owner.owned()
+        compute.assert_not_called()
+    assert second.resolve(key, compute, chat_runtime.Trace()) == answer()
+
+
+def test_disconnected_follower_does_not_compute_or_unlock(workers):
+    from threading import Event
+
+    from app import aws
+
+    first, second = workers
+    key = first.key("cancelled", False)
+    signal = Event()
+    signal.set()
+    compute = Mock()
+    token = aws.disconnect.set(signal)
+    try:
+        with first.redis.lock(key + ":lock", timeout=10) as owner:
+            with pytest.raises(aws.Disconnected):
+                second.resolve(key, compute, chat_runtime.Trace())
+            compute.assert_not_called()
+            assert owner.owned()
+    finally:
+        aws.disconnect.reset(token)
