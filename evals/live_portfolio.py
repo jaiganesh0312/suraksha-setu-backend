@@ -2,14 +2,16 @@
 
 import argparse
 import base64
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from getpass import getpass
-from uuid import NAMESPACE_URL, uuid5
+from unittest.mock import patch
+from uuid import uuid4
 
 import boto3
 from fastapi.testclient import TestClient
 from psycopg.rows import dict_row
 
+from app.api import auth, claim_files
 from app.api.checkout import Gateway
 from app.api.claim_files import Settings, pdf_text
 from app.db.payments import today
@@ -17,6 +19,43 @@ from app.db.policies import connect
 from app.main import app
 from app.rag import documents
 from evals.live_claim import require
+
+
+@contextmanager
+def temporary_claims(s3):
+    """Roll back only this test's transactions and remove its successful PUTs."""
+    bucket = Settings().claim_bucket
+    require(
+        not s3.get_bucket_versioning(Bucket=bucket).get("Status"),
+        "Use an unversioned test bucket",
+    )
+    storage = claim_files.storage
+
+    def remove(key):
+        s3.delete_object(Bucket=bucket, Key=key)
+        require(
+            s3.list_objects_v2(Bucket=bucket, Prefix=key)["KeyCount"] == 0,
+            "Could not verify test upload cleanup",
+        )
+
+    with ExitStack() as cleanup, connect() as db, db.transaction(force_rollback=True):
+
+        @contextmanager
+        def session():
+            with db.transaction():
+                yield db
+
+        def tracked(operation, key, data=None):
+            result = storage(operation, key, data)
+            if operation == "put":
+                cleanup.callback(remove, key)
+            return result
+
+        with (
+            patch.object(auth, "connect", session),
+            patch.object(claim_files, "storage", tracked),
+        ):
+            yield
 
 
 def verify(http, member, reviewer, s3, policy):
@@ -94,7 +133,7 @@ def verify(http, member, reviewer, s3, policy):
     pdf = get("documents/wording/" + pid).content
     require(pdf == documents.catalog()[code].read_bytes(), "Wording mismatch")
     payload = {
-        "request_id": str(uuid5(NAMESPACE_URL, "live-portfolio:" + pid)),
+        "request_id": str(uuid4()),
         "policy_id": pid,
         "kind": "reimbursement",
         "admission": "emergency",
@@ -113,7 +152,7 @@ def verify(http, member, reviewer, s3, policy):
     require(submitted.status_code == 200, f"Filing HTTP {submitted.status_code}")
     cid = submitted.json()["id"]
     url = "/me/cases/" + cid
-    with connect() as conn, conn.cursor(row_factory=dict_row) as cur:
+    with auth.transaction() as conn, conn.cursor(row_factory=dict_row) as cur:
         file = cur.execute(
             "SELECT id,object_key,content IS NULL AS external FROM claim_files WHERE claim_id=%s",
             (cid,),
@@ -197,7 +236,8 @@ def run(member_token, reviewer_token, only=None):
             try:
                 matches = [p for p in policies if p["plan_id"] == code]
                 require(len(matches) == 1, "Missing or duplicate enrollment")
-                verify(http, member, reviewer, s3, matches[0])
+                with temporary_claims(s3):
+                    verify(http, member, reviewer, s3, matches[0])
                 print(code, "verified", flush=True)
             except RuntimeError as exc:
                 errors.append(code)

@@ -159,12 +159,13 @@ def issue(body: Annotated[Address, Depends(limit_requests)]):
             ),
         ).fetchone()
         if not issued:
-            remaining = conn.execute(
+            cooldown = conn.execute(
                 """SELECT greatest(1,ceil(extract(epoch FROM
                 issued_at+interval '60 seconds'-clock_timestamp())))::int
                 FROM email_challenges WHERE email=%s""",
                 (body.email,),
-            ).fetchone()[0]
+            ).fetchone()
+            remaining = cooldown[0] if cooldown else 1
             raise HTTPException(
                 429,
                 f"Please wait {remaining} seconds before requesting another code.",

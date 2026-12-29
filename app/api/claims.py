@@ -148,10 +148,23 @@ def validate_filing(cur, user, body):
         raise HTTPException(422, "Emergency admission cannot be in the future.")
 
 
+def prior_submission(cur, body):
+    prior = cur.execute(
+        """SELECT x.claim_id,c.policy_id FROM claim_cases x JOIN claims c ON c.id=x.claim_id WHERE x.request_id=%s""",
+        (body.request_id,),
+    ).fetchone()
+    if prior:
+        if prior["policy_id"] != body.policy_id:
+            raise HTTPException(409, "Submission key already used.")
+        return {"id": prior["claim_id"]}
+
+
 @router.post("/cases")
 def submit(body: Filing, user: auth.SessionOwner):
     with auth.transaction() as conn, conn.cursor(row_factory=dict_row) as cur:
         validate_filing(cur, user, body)
+        if prior := prior_submission(cur, body):
+            return prior
     with (
         files.staged(body.attachments) as attach,
         auth.transaction() as conn,
@@ -162,14 +175,8 @@ def submit(body: Filing, user: auth.SessionOwner):
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
             (str(body.request_id),),
         )
-        prior = cur.execute(
-            """SELECT x.claim_id,c.policy_id FROM claim_cases x JOIN claims c ON c.id=x.claim_id WHERE x.request_id=%s""",
-            (body.request_id,),
-        ).fetchone()
-        if prior:
-            if prior["policy_id"] != body.policy_id:
-                raise HTTPException(409, "Submission key already used.")
-            return {"id": prior["claim_id"]}
+        if prior := prior_submission(cur, body):
+            return prior
         cid = "CLM-" + uuid4().hex
         cur.execute(
             """INSERT INTO claims(id,policy_id,admitted_on,billed,status,note) VALUES (%s,%s,%s,%s,'submitted','Received for review')""",
@@ -339,28 +346,30 @@ def detail(cid: str, conn: DB, user: Owner):
         }
 
 
+def validate_action(row, viewer, user, body):
+    if body.revision != row["revision"]:
+        raise HTTPException(409, "Claim changed. Refresh before continuing.")
+    a = body.action
+    if a not in actions(row, viewer, user):
+        raise HTTPException(403, "Action unavailable.")
+    if body.attachments and a not in ("respond", "appeal"):
+        raise HTTPException(422, "Unexpected attachments.")
+
+
 @router.post("/cases/{cid}/action")
 def transition(cid: str, body: Action, user: auth.SessionOwner):
     if body.attachments:
         with auth.transaction() as conn, conn.cursor(row_factory=dict_row) as cur:
             row, viewer = load(cur, user, cid)
-            if body.action not in ("respond", "appeal") or body.action not in actions(
-                row, viewer, user
-            ):
-                raise HTTPException(403, "Action unavailable.")
+            validate_action(row, viewer, user, body)
     with (
         files.staged(body.attachments) as attach,
         auth.transaction() as conn,
         conn.cursor(row_factory=dict_row) as cur,
     ):
         row, viewer = load(cur, user, cid, True)
-        if body.revision != row["revision"]:
-            raise HTTPException(409, "Claim changed. Refresh before continuing.")
+        validate_action(row, viewer, user, body)
         a = body.action
-        if a not in actions(row, viewer, user):
-            raise HTTPException(403, "Action unavailable.")
-        if body.attachments and a not in ("respond", "appeal"):
-            raise HTTPException(422, "Unexpected attachments.")
         if body.deductions and a != "approve":
             raise HTTPException(422, "Unexpected deductions.")
         if (body.clause and a not in ("approve", "reject")) or (
@@ -488,7 +497,10 @@ def download_letter(cid: str, revision: int, user: auth.SessionOwner):
     return Response(
         letter(row, item),
         media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="claim-letter.pdf"'},
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": 'attachment; filename="claim-letter.pdf"',
+        },
     )
 
 
@@ -612,5 +624,8 @@ def enrolled_wording(cid: str, user: auth.SessionOwner):
     return Response(
         wording(row),
         media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="claim-wording.pdf"'},
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": 'attachment; filename="claim-wording.pdf"',
+        },
     )

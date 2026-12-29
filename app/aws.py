@@ -4,15 +4,15 @@ import logging
 import os
 import re
 from contextvars import ContextVar
-from threading import BoundedSemaphore, Event, Lock
+from threading import BoundedSemaphore, Event
 
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from app.resources import shared_client
+
 log = logging.getLogger(__name__)
-_clients = {}
-_lock = Lock()
 _CAPACITY = int(os.getenv("AWS_INFERENCE_CONCURRENCY", "8"))
 if not 1 <= _CAPACITY <= 64:
     raise ValueError("AWS_INFERENCE_CONCURRENCY must be between 1 and 64")
@@ -26,20 +26,19 @@ class ServiceUnavailable(OSError):
 
 
 def client(service, region=None):
-    key = (service, region)
-    with _lock:
-        if key not in _clients:
-            _clients[key] = boto3.session.Session().client(
-                service,
-                region_name=region,
-                config=Config(
-                    connect_timeout=3,
-                    read_timeout=10,
-                    max_pool_connections=max(32, _CAPACITY),
-                    retries={"total_max_attempts": 1},
-                ),
-            )
-        return _clients[key]
+    return shared_client(
+        ("aws", service, region),
+        lambda: boto3.session.Session().client(
+            service,
+            region_name=region,
+            config=Config(
+                connect_timeout=3,
+                read_timeout=10,
+                max_pool_connections=max(32, _CAPACITY),
+                retries={"total_max_attempts": 1},
+            ),
+        ),
+    )
 
 
 disconnect: ContextVar[Event | None] = ContextVar("disconnect", default=None)

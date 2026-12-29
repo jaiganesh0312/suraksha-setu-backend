@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app import resources
 from app.api.auth import router as customer_router
-from app.api.body_limit import ClaimBodyLimit
+from app.api.body_limit import BodyLimit
 from app.api.chat import ChatSettings, router
 from app.api.chat_history import router as history_router
 from app.api.chat_runtime import DB_ERRORS, cache, chat_limiter, trace_chat
@@ -134,7 +134,7 @@ async def private_responses(request, call_next):
     return response
 
 
-app.add_middleware(ClaimBodyLimit)
+app.add_middleware(BodyLimit)
 app.include_router(customer_router)
 app.include_router(claims_router)
 app.include_router(document_router)

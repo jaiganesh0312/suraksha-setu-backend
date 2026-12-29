@@ -4,11 +4,12 @@ import argparse
 import hashlib
 import time
 from collections import Counter, defaultdict
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from functools import lru_cache
 from string import punctuation
 
-from app.aws import ServiceUnavailable
+from app.aws import ServiceUnavailable, check_connected
 from app.db import policies
 from app.resources import workers
 
@@ -310,6 +311,7 @@ def search(data, query, ids, tables, compare, region):
     embed.validate(vector)
 
     def scope(plans):
+        check_connected()
         params = (data.revision, plans, tables)
         with policies.connect() as conn:
             conn.execute("SET LOCAL hnsw.iterative_scan = strict_order")
@@ -343,6 +345,7 @@ def search(data, query, ids, tables, compare, region):
     def order(candidates):
         for delay in (5, 15, 30, 0):
             try:
+                check_connected()
                 return rerank.order(region, query, candidates)
             except ServiceUnavailable as exc:
                 if not exc.throttled or not delay:
@@ -350,10 +353,10 @@ def search(data, query, ids, tables, compare, region):
                 time.sleep(delay)
 
     plans = list(ids or data.catalog)
-    groups = workers("policy-search", 6).map(
-        scope, [[p] for p in plans] if compare else [plans]
-    )
-    pools = list(groups)
+    pool = workers("policy-search", 6)
+    scopes = [[p] for p in plans] if compare else [plans]
+    jobs = [pool.submit(copy_context().run, scope, group) for group in scopes]
+    pools = [job.result() for job in jobs]
     # Bound a single rerank request and reserve an equal share for every plan.
     width = min(40, 100 // len(pools))
     ranked = order([c for candidates, _ in pools for c in candidates[:width]])

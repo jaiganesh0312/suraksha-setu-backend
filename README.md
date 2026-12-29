@@ -858,5 +858,6 @@ namespace and test S3 bucket. These checks incur AWS charges.
   Supply the two tokens at the hidden prompts. The check reads payments,
   schedules and PDFs, files fictional claims with wording PDFs as test
   attachments, runs reviewer checks and requests more information.
-  It leaves the claims and S3 files for inspection. Revoke sessions and
-  remove the test uploads before disposing of the schema.
+  Use an unversioned test bucket. Each check rolls back its claim and
+  deletes its own uploads on exit, including on assertion failures.
+  Revoke sessions before disposing of the purchase schema.
